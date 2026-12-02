@@ -61,7 +61,6 @@ from .blocos import (
 )
 from .finalizacao import finalizar_revisao, pode_finalizar_sem_atos
 from .extracao import (
-    _blocos_da_pagina,
     _textos_corrigidos_extracao,
     _validar_solicitacao_extracao,
     registrar_pendencia_limpeza,
@@ -104,7 +103,6 @@ __all__ = [
     'TextoNaoEditavel',
     '_CODIGO_BACKEND_ESTAVEL',
     '_ORIGENS_VALIDAS',
-    '_blocos_da_pagina',
     '_campos_ordenados',
     '_codigo_backend_para_log',
     '_com_bloqueios_de_campo',

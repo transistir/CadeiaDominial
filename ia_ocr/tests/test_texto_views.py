@@ -10,8 +10,8 @@ from .test_texto_views_contrato_html_js import (
 )
 from .test_texto_views_confirmar_autoextrair import (
     ConfirmarPaginaViewTestParte,
-    AutoExtrairTelaTextoTestParte,
-    AutoExtrairCliqueManualTestParte,
+    ExtracaoExplicitaTelaTextoTestParte,
+    ExtracaoCliqueExplicitoTestParte,
 )
 
 
@@ -31,9 +31,9 @@ class ConfirmarPaginaViewTest(ConfirmarPaginaViewTestParte, TelaTextoBase):
     """Nome preservado para os ids deste cenário."""
 
 
-class AutoExtrairTelaTextoTest(AutoExtrairTelaTextoTestParte, TelaTextoBase):
-    """Nome preservado para os ids deste cenário."""
+class ExtracaoExplicitaTelaTextoTest(ExtracaoExplicitaTelaTextoTestParte, TelaTextoBase):
+    """Nome preservado para os testes do fluxo explícito."""
 
 
-class AutoExtrairCliqueManualTest(AutoExtrairCliqueManualTestParte, TelaTextoBase):
+class ExtracaoCliqueExplicitoTest(ExtracaoCliqueExplicitoTestParte, TelaTextoBase):
     """Nome preservado para os ids deste cenário."""

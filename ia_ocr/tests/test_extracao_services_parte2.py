@@ -44,6 +44,25 @@ class SolicitarExtracaoTestParte2:
         self.assertEqual(self.job.status, estados.CONCLUIDO)
         self.assertFalse(self.job.paginas.filter(corrigido_em__isnull=False).exists())
 
+    def test_pagina_alterada_durante_http_recusa_resposta(self):
+        def extrair(requisicao):
+            services.editar_pagina(
+                self.job, 1, 'Texto editado concorrentemente',
+            )
+            return self.envelope
+
+        self.extrair.side_effect = extrair
+        with self.assertRaises(services.ExtracaoConcorrente):
+            services.solicitar_extracao(self.job, self.usuario)
+
+        self.assertSemPersistencia()
+        pagina = self.job.paginas.get(numero_pagina=1)
+        self.assertEqual(pagina.versao, 1)
+        self.assertEqual(
+            pagina.texto_confirmado, 'Texto editado concorrentemente',
+        )
+        self.assertIsNone(pagina.confirmado_em)
+
     def test_payload_invalido_limpa_reserva_sem_gravar(self):
         self.envelope['extracao']['meta']['job_id'] = 'id-invalido-do-servico'
 

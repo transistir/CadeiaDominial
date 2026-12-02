@@ -71,16 +71,20 @@ def _pagina_pedida(request, paginas):
 
 
 def _disponibilidade_extracao(job, paginas):
-    """(pode_extrair, motivo): após a #290 só depende do OCR, não da confirmação.
+    """(pode_extrair, motivo): exige OCR e confirmação de todas as páginas.
 
+    A decisão #290 de depender só do OCR foi substituída: a extração só pode
+    ser solicitada por clique explícito depois de todas as páginas confirmadas.
     ``texto_confirmado`` continua aceito pelo serviço (#12): a tela desse
     estado precisa oferecer o mesmo botão que a de ``concluido``.
 
-    Mesma regra de ``services.extrair_campos``: sem páginas ou com
-    ``texto_ocr`` nulo, recusa; verso em branco (``''``) é legítimo.
+    Mesma regra de ``services.extrair_campos`` para texto OCR: sem páginas ou
+    com ``texto_ocr`` nulo, recusa; verso em branco (``''``) é legítimo.
     """
     if job.status not in (estados.CONCLUIDO, estados.TEXTO_CONFIRMADO):
         return False, 'Aguardando o OCR terminar.'
     if not paginas or any(pagina.texto_ocr is None for pagina in paginas):
         return False, 'O OCR não devolveu texto para todas as páginas.'
+    if any(pagina.confirmado_em is None for pagina in paginas):
+        return False, 'Confirme todas as páginas antes de extrair.'
     return True, ''

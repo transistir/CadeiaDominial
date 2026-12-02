@@ -40,6 +40,7 @@ class ExtracaoViewsTestParte1:
         self.client.force_login(self.dono)
         self.documento.tipo.tipo = 'matricula'
         self.documento.tipo.save(update_fields=['tipo'])
+        services.confirmar_todas_paginas(self.job, self.dono)
         self.backend = mock.Mock(spec=['extrair'])
         self.backend.extrair.return_value = {
             'extracao': payload_averbacao(self.job.job_id),
@@ -142,7 +143,10 @@ class ExtracaoViewsTestParte1:
         self.assertEqual(transicao.usuario, self.dono)
         self.backend.extrair.assert_called_once()
 
-    def test_extrair_auto_sem_extracao_cria_e_redireciona_campos(self):
+    def test_extrair_com_flag_legada_continua_sendo_solicitacao_explicita(self):
+        """A view não possui mais um caminho automático baseado no POST."""
+        vigente = self._extracao()
+
         resposta = self.client.post(
             self.url('extrair_campos_ocr'), {'extrair_auto': '1'},
         )
@@ -154,29 +158,10 @@ class ExtracaoViewsTestParte1:
             'success', 'Extração concluída. Revise cada ato no formulário.',
         ), self.mensagens(resposta))
         self.job.refresh_from_db()
-        self.assertEqual(self.job.status, estados.EXTRAIDO)
-        self.assertEqual(self.job.extracoes.count(), 1)
-        self.backend.extrair.assert_called_once()
-
-    def test_extrair_auto_com_vigente_redireciona_campos_sem_nova_extracao(self):
-        # Greptile P1 (PR #319): o POST atrasado da segunda aba não cria
-        # extração vigente nova — volta para os campos com aviso, sem erro.
-        vigente = self._extracao()
-
-        resposta = self.client.post(
-            self.url('extrair_campos_ocr'), {'extrair_auto': '1'},
-        )
-
-        self.assertRedirects(
-            resposta, self.url('revisar_job_ocr'), fetch_redirect_response=False,
-        )
-        self.assertIn(
-            ('info', 'Os campos já foram extraídos.'), self.mensagens(resposta),
-        )
-        self.job.refresh_from_db()
-        self.assertEqual(self.job.extracoes.count(), 1)
-        self.assertEqual(self.job.extracao_vigente(), vigente)
-        self.backend.extrair.assert_called_once()
+        self.assertEqual(self.job.extracoes.count(), 2)
+        self.assertNotEqual(self.job.extracao_vigente(), vigente)
+        self.backend.extrair.assert_called_with(mock.ANY)
+        self.assertEqual(self.backend.extrair.call_count, 2)
 
     def test_extrair_manual_sem_flag_com_vigente_reeextrai(self):
         vigente = self._extracao()

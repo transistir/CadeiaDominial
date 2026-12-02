@@ -27,14 +27,14 @@ class ExtrairCamposViewTestParte:
             [' '.join(_texto_completo(m).split()) for m in motivo],
         )
 
-    def test_botao_habilitado_quando_ocr_concluiu(self):
-        """#290: a confirmação do texto não é mais pré-requisito da extração."""
+    def test_botao_desabilitado_ate_todas_as_paginas_confirmadas(self):
+        """A extração exige confirmação de todas as páginas."""
         resposta, atributos, motivo = self._estado_do_botao()
 
         self.assertFalse(resposta.context['todas_confirmadas'])
-        self.assertTrue(resposta.context['pode_extrair'])
-        self.assertNotIn('disabled', atributos)
-        self.assertEqual(motivo, [])
+        self.assertFalse(resposta.context['pode_extrair'])
+        self.assertIn('disabled', atributos)
+        self.assertEqual(motivo, ['Confirme todas as páginas antes de extrair.'])
 
     def test_texto_confirmado_mostra_extrair(self):
         services.confirmar_todas_paginas(self.job, self.dono)
@@ -101,6 +101,7 @@ class ExtrairCamposViewTestParte:
 
     def test_botao_habilitado_com_pagina_em_branco(self):
         # Verso em branco é OCR legítimo: o serviço aceita, a tela também.
+        self._confirmar_todas()
         self.job.paginas.filter(numero_pagina=2).update(texto_ocr='')
 
         resposta, atributos, motivo = self._estado_do_botao()
@@ -119,14 +120,14 @@ class ExtrairCamposViewTestParte:
         paginas[1].texto_ocr = None
         self.assertEqual(_disponibilidade_extracao(self.job, paginas), sem_texto)
 
-    def test_confirmacao_de_pagina_nao_muda_o_botao(self):
+    def test_confirmacao_de_pagina_nao_basta_para_habilitar(self):
         _resposta, antes, motivo_antes = self._estado_do_botao()
 
         services.confirmar_pagina(self.job, 1, self.dono)
         _resposta, depois, motivo_depois = self._estado_do_botao()
 
-        self.assertNotIn('disabled', antes)
-        self.assertEqual(antes, depois)
+        self.assertIn('disabled', antes)
+        self.assertIn('disabled', depois)
         self.assertEqual(motivo_antes, motivo_depois)
 
     def test_post_com_pagina_pendente_nao_transiciona(self):

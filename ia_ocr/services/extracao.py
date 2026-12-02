@@ -31,7 +31,6 @@ from .erros import (
 
 logger = logging.getLogger(__name__)
 
-
 def _validar_solicitacao_extracao(job, extracao_id, somente_se_inexistente=False):
     if job.status not in {
         estados.CONCLUIDO, estados.TEXTO_CONFIRMADO, estados.EXTRAIDO,
@@ -82,20 +81,6 @@ def _textos_corrigidos_extracao(envelope, numeros_paginas):
     return textos
 
 
-def _blocos_da_pagina(pagina):
-    """Lista de blocos OCR da página para o `contexto.blocos` da requisição.
-
-    O adaptador grava em PaginaOcr.blocos o envelope
-    ``{'dpi', 'width_px', 'height_px', 'blocos': [...]}`` (backends.py); o
-    combinado na #290 é enviar só a LISTA em ``blocks``. Registros legados
-    guardaram a lista direta no campo — a leitura aceita ambos.
-    """
-    envelope = pagina.blocos
-    if isinstance(envelope, dict):
-        return envelope.get('blocos')
-    return envelope
-
-
 def solicitar_extracao(
     job, usuario, extracao_id=None, somente_se_inexistente=False,
 ) -> ExtracaoSugerida:
@@ -128,29 +113,25 @@ def solicitar_extracao(
             )
             status_inicial = travado.status
             paginas = list(travado.paginas.all())
+            versoes = {
+                pagina.numero_pagina: pagina.versao for pagina in paginas
+            }
             if not paginas or any(pagina.texto_ocr is None for pagina in paginas):
                 raise ExtracaoRecusada('sem_texto_ocr')
+            if any(pagina.confirmado_em is None for pagina in paginas):
+                raise ExtracaoRecusada('texto_nao_confirmado')
             documento = travado.documento_digital.documento
             contexto = {
                 'cartorio': documento.cartorio.nome,
                 'municipio': documento.cartorio.cidade,
                 'dpi': travado.dpi or 200,
             }
-            blocos = []
-            for pagina in paginas:
-                lista = _blocos_da_pagina(pagina)
-                if lista is not None:
-                    blocos.append(
-                        {'pagina': pagina.numero_pagina, 'blocks': lista}
-                    )
-            if blocos:
-                contexto['blocos'] = blocos
             requisicao = {
                 'schema_version': SCHEMA_VERSION,
                 'job_id': str(travado.job_id),
                 'tipo_documento': documento.tipo.tipo,
                 'paginas': [
-                    {'pagina': pagina.numero_pagina, 'texto': pagina.texto_ocr}
+                    {'pagina': pagina.numero_pagina, 'texto': pagina.texto_exibido}
                     for pagina in paginas
                 ],
                 'contexto': contexto,
@@ -178,6 +159,19 @@ def solicitar_extracao(
                 travado.extracao_reserva != reserva
                 or travado.status != status_inicial
                 or (vigente.pk if vigente is not None else None) != vigente_id
+            ):
+                raise ExtracaoConcorrente()
+            paginas = list(
+                PaginaOcr.objects.select_for_update().filter(
+                    ocr_job=travado,
+                )
+            )
+            if (
+                {pagina.numero_pagina for pagina in paginas} != set(versoes)
+                or any(
+                    pagina.versao != versoes[pagina.numero_pagina]
+                    for pagina in paginas
+                )
             ):
                 raise ExtracaoConcorrente()
             agora = timezone.now()

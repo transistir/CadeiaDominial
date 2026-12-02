@@ -46,6 +46,17 @@ class SolicitarExtracaoTestParte1:
                 self.extrair.assert_not_called()
                 self.assertFalse(self.job.extracoes.exists())
 
+    def test_pagina_nao_confirmada_recusa(self):
+        paginas = list(self.job.paginas.all())
+        paginas[1].confirmado_em = None
+        with mock.patch.object(type(self.job.paginas), 'all', return_value=paginas):
+            with self.assertRaises(services.ExtracaoRecusada) as contexto:
+                services.solicitar_extracao(self.job, self.usuario)
+        self.assertEqual(contexto.exception.code, 'texto_nao_confirmado')
+        self.get_backend.assert_not_called()
+        self.extrair.assert_not_called()
+        self.assertSemPersistencia()
+
     def test_pagina_sem_texto_ocr_recusa(self):
         paginas = list(self.job.paginas.all())
         paginas[1].texto_ocr = None
@@ -120,8 +131,8 @@ class SolicitarExtracaoTestParte1:
             self.assertEqual(pagina.texto_corrigido, resposta['texto_corrigido'])
             self.assertGreaterEqual(pagina.corrigido_em, antes)
             self.assertLessEqual(pagina.corrigido_em, timezone.now())
-            self.assertIsNone(pagina.texto_confirmado)
-            self.assertIsNone(pagina.confirmado_em)
+            self.assertEqual(pagina.texto_confirmado, original)
+            self.assertIsNotNone(pagina.confirmado_em)
             self.assertIsNone(pagina.confirmado_por)
 
     def test_requisicao_usa_tipo_contexto_e_ocr_original(self):
@@ -133,7 +144,7 @@ class SolicitarExtracaoTestParte1:
         pagina = self.job.paginas.get(numero_pagina=1)
         pagina.blocos = self._blocos_do_adaptador(pagina)
         pagina.texto_corrigido = 'Correção anterior que não deve ser enviada.'
-        pagina.texto_confirmado = 'Confirmação legada que não deve ser enviada.'
+        pagina.texto_confirmado = 'Confirmação vigente que deve ser enviada.'
         pagina.save(update_fields=['blocos', 'texto_corrigido', 'texto_confirmado'])
 
         services.solicitar_extracao(self.job, self.usuario)
@@ -143,22 +154,13 @@ class SolicitarExtracaoTestParte1:
             'job_id': str(self.job.job_id),
             'tipo_documento': 'transcricao',
             'paginas': [
-                {'pagina': p.numero_pagina, 'texto': p.texto_ocr}
+                {'pagina': p.numero_pagina, 'texto': p.texto_exibido}
                 for p in self.job.paginas.all()
             ],
             'contexto': {
                 'cartorio': documento.cartorio.nome,
                 'municipio': 'Guaíra',
                 'dpi': 300,
-                'blocos': [
-                    {
-                        'pagina': 1,
-                        # O combinado na #290 é a LISTA de blocos — o
-                        # envelope interno {'dpi', 'width_px', 'height_px',
-                        # 'blocos'} do adaptador não atravessa a requisição.
-                        'blocks': [{'text': 'Texto sintético', 'bbox': [10, 20, 30, 40]}],
-                    },
-                ],
             },
         })
 
@@ -183,9 +185,9 @@ class SolicitarExtracaoTestParte1:
         )
         return list(resultado.paginas)[0]['blocos']
 
-    def test_requisicao_aceita_blocos_legados_como_lista_direta(self):
-        """Registros legados guardaram a LISTA direto em PaginaOcr.blocos,
-        sem envelope: a leitura aceita ambos os formatos."""
+    def test_requisicao_ignora_blocos_legados(self):
+        """Mesmo registros legados com lista direta em PaginaOcr.blocos não
+        devem enviar blocos ao endpoint de extração."""
         pagina = self.job.paginas.get(numero_pagina=1)
         pagina.blocos = [{'text': 'Legado', 'bbox': [1, 2, 3, 4]}]
         pagina.save(update_fields=['blocos'])
@@ -193,9 +195,15 @@ class SolicitarExtracaoTestParte1:
         services.solicitar_extracao(self.job, self.usuario)
 
         requisicao = self.extrair.call_args.args[0]
+        documento = self.job.documento_digital.documento
+        self.assertNotIn('blocos', requisicao['contexto'])
         self.assertEqual(
-            requisicao['contexto']['blocos'],
-            [{'pagina': 1, 'blocks': [{'text': 'Legado', 'bbox': [1, 2, 3, 4]}]}],
+            requisicao['contexto'],
+            {
+                'cartorio': documento.cartorio.nome,
+                'municipio': documento.cartorio.cidade,
+                'dpi': 200,
+            },
         )
 
     def test_requisicao_inclui_job_id(self):
