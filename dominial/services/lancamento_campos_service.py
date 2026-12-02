@@ -3,6 +3,7 @@ Service especializado para processamento de campos específicos por tipo de lan�
 """
 
 from ..models import Cartorios
+from ..utils.area_br import parse_area_br
 from .lancamento_origem_service import LancamentoOrigemService
 import uuid
 
@@ -108,9 +109,9 @@ class LancamentoCamposService:
         descricao_value = request.POST.get('descricao', '').strip()
         lancamento.descricao = descricao_value if descricao_value else None
         
-        # Processar área
+        # Processar área (#396): parser único, Decimal — sem float.
         area_value = request.POST.get('area', '').strip()
-        lancamento.area = float(area_value.replace(',', '.')) if area_value else None
+        lancamento.area = parse_area_br(area_value) if area_value else None
         
         # Processar origem (se presente)
         origem_value = request.POST.get('origem_completa', '').strip()
@@ -148,9 +149,9 @@ class LancamentoCamposService:
         # Campos específicos do registro (transmitentes e adquirentes são processados separadamente)
         # Não há mais campos específicos no bloco de registro, apenas pessoas
         
-        # Processar área
+        # Processar área (#396): parser único, Decimal — sem float.
         area_value = request.POST.get('area', '').strip()
-        lancamento.area = float(area_value.replace(',', '.')) if area_value else None
+        lancamento.area = parse_area_br(area_value) if area_value else None
         
         # Processar origem (se presente)
         origem_value = request.POST.get('origem_completa', '').strip()
@@ -437,13 +438,12 @@ class LancamentoCamposService:
         lancamento.livro_origem = livro_origem_encontrado
         lancamento.folha_origem = folha_origem_encontrada
         
-        # PROCESSAR ÁREA
+        # PROCESSAR ÁREA (#396): parser único. Entrada inválida levanta
+        # AreaInvalida — o chamador devolve a mensagem ao usuário; não se
+        # descarta o valor em silêncio como antes.
         area = request.POST.get('area', '').strip()
         if area:
-            try:
-                lancamento.area = float(area.replace(',', '.'))
-            except ValueError:
-                pass
+            lancamento.area = parse_area_br(area)
         
         # PROCESSAR DATA DE ORIGEM
         data_origem = request.POST.get('data_origem', '').strip()
@@ -457,40 +457,38 @@ class LancamentoCamposService:
         # PROCESSAR INFORMAÇÕES DE FIM DE CADEIA POR ORIGEM
         # Limpar registros existentes
         lancamento.origens_fim_cadeia.all().delete()
-        
-        # Criar novos registros para cada origem com fim de cadeia
-        for i, origem in enumerate(origens_completas):
-            if origem and origem.strip():
-                fim_cadeia_esta_origem = str(i) in fim_cadeia_indices
-                
-                if fim_cadeia_esta_origem:
-                    # Encontrar os dados correspondentes a esta origem
-                    tipo_fim_cadeia = None
-                    especificacao_fim_cadeia = None
-                    classificacao_fim_cadeia = None
-                    info_adicional_fim_cadeia = None
 
-                    # Buscar nos arrays por índice
-                    for j, indice in enumerate(fim_cadeia_indices):
-                        if indice == str(i):
-                            if j < len(tipos_fim_cadeia):
-                                tipo_fim_cadeia = tipos_fim_cadeia[j]
-                            if j < len(especificacoes_fim_cadeia):
-                                especificacao_fim_cadeia = especificacoes_fim_cadeia[j]
-                            if j < len(classificacoes_fim_cadeia):
-                                classificacao_fim_cadeia = classificacoes_fim_cadeia[j]
-                            if j < len(infos_adicionais_fim_cadeia):
-                                info_adicional_fim_cadeia = infos_adicionais_fim_cadeia[j].strip() or None
-                            break
+        # Criar registro para TODA linha marcada em `fim_cadeia[]` (#407): a
+        # linha pode não ter documento anterior ("sem origem") e o input
+        # `origem_completa[]` chega vazio — exigi-lo descartava o índice em
+        # silêncio (lançamento 13108/M237 ficou sem tipo de fim de cadeia).
+        # A linha vazia NÃO vira `lancamento.origem` nem origem estruturada.
+        marcados = [i for i in range(len(origens_completas))
+                    if str(i) in fim_cadeia_indices]
+        for i in marcados:
+            j = fim_cadeia_indices.index(str(i))
 
-                    # Criar registro de fim de cadeia para esta origem
-                    from ..models import OrigemFimCadeia
-                    OrigemFimCadeia.objects.create(
-                        lancamento=lancamento,
-                        indice_origem=i,
-                        fim_cadeia=True,
-                        tipo_fim_cadeia=tipo_fim_cadeia,
-                        especificacao_fim_cadeia=especificacao_fim_cadeia,
-                        classificacao_fim_cadeia=classificacao_fim_cadeia,
-                        info_adicional_fim_cadeia=info_adicional_fim_cadeia
-                    )
+            # O formulário atual envia arrays DENSOS (uma posição por linha):
+            # vale a posição `i`. POSTs esparsos/legados trazem só as linhas
+            # marcadas — neles vale `j` (indexar sempre por `j` gravava o
+            # tipo/classificação de OUTRA linha).
+            def campo(array):
+                if i < len(array):
+                    return array[i]
+                return array[j] if j < len(array) else None
+
+            tipo = campo(tipos_fim_cadeia)
+            especificacao = campo(especificacoes_fim_cadeia)
+            classificacao = campo(classificacoes_fim_cadeia)
+            info = (campo(infos_adicionais_fim_cadeia) or '').strip() or None
+
+            from ..models import OrigemFimCadeia
+            OrigemFimCadeia.objects.create(
+                lancamento=lancamento,
+                indice_origem=i,
+                fim_cadeia=True,
+                tipo_fim_cadeia=tipo,
+                especificacao_fim_cadeia=especificacao,
+                classificacao_fim_cadeia=classificacao,
+                info_adicional_fim_cadeia=info,
+            )

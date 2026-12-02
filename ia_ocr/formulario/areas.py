@@ -1,8 +1,13 @@
-"""Área lida em unidade que não é hectare (M3): pendência que exige decisão."""
+"""Área que não pôde virar hectares (#341/#373): pendência de decisão."""
+
+import re
 
 from .. import importacao
-from .numeros import _numero_legivel
+from ..classe_pendencia import eh_bloqueante
 from ..revisao import MOTIVO_UNIDADE_AREA
+from .numeros import _numero_legivel
+
+_CANONICO_TRES_CASAS = re.compile(r'^\s*([0-9]{1,3})[.,]([0-9]{3})\s*$')
 
 # Área lida em unidade que não é hectare: o input é em ha, então o valor NÃO
 # entra nele (120 m² viraria 120 ha). Mesmo motivo estável da revisão antiga.
@@ -15,6 +20,24 @@ TEXTO_AREA_EM_OUTRA_UNIDADE = (
     'vazio: converta o valor e preencha o campo, ou marque o descarte '
     'explícito abaixo. Nada é convertido ou descartado sem a sua decisão.'
 )
+
+
+def area_para_input(valor):
+    """Canônico do ato no formato que o parser único aceita sem ambiguidade.
+
+    O canônico do A3 é **decimal com ponto** (não é entrada de usuário). Se ele
+    vier com exatamente 3 casas (``74.675``), o parser do #396 o classificaria
+    como ambíguo — correto para o que o usuário digita, errado para o que o
+    sistema já resolveu. Aqui só esse caso é normalizado para 4 casas; todo o
+    resto passa intacto (``12.50`` continua ``12.50``).
+    """
+    if valor in (None, ''):
+        return None
+    texto = valor if isinstance(valor, str) else format(valor, 'f')
+    achado = _CANONICO_TRES_CASAS.match(texto)
+    if achado and not achado.group(1).startswith('0'):
+        return f'{achado.group(1)}.{achado.group(2)}0'
+    return valor
 
 
 def _unidade_da_area_no_payload(extracao, indice):
@@ -33,10 +56,14 @@ def _area_em_outra_unidade(extracao, indice, linhas, chave):
     O input do formulário é em hectares. A linha de área marcada com
     ``unidade_area`` (e ainda sem conversão confirmada) traz o número na
     unidade do documento: colocá-lo no input trocaria a unidade em silêncio
-    — 120 m² seriam gravados como 120 ha (#341, M3). Aqui o valor original
-    vira pendência com a unidade; quem converte (ou preenche à mão) é o
-    revisor. Linha descartada, ou convertida na revisão (``area_convertida``,
-    cujo ``valor_final`` já está em ha), segue o caminho normal.
+    — 120 m² seriam gravados como 120 ha (#341, M3). Quando a unidade é
+    explicitamente conversível (``ha``, ``m²``) ou o texto é composto
+    hectare/are/centiare, a desnormalização já converte (#373) e este
+    motivo nem existe; aqui só chega o que NÃO pôde ser convertido sem
+    inventar (``alqueires``, unidade ausente, texto ilegível). Aí o valor
+    original vira pendência e quem preenche à mão é o revisor. Linha
+    descartada, ou convertida na revisão (``area_convertida``, cujo
+    ``valor_final`` já está em ha), segue o caminho normal.
     """
     campo = linhas.get(f'{chave}/area')
     if (
@@ -66,7 +93,7 @@ def _area_em_outra_unidade(extracao, indice, linhas, chave):
             f'Área lida em {unidade or "unidade não identificada"}, '
             'descartada pelo revisor.'
         ),
-        'bloqueante': True,
+        'bloqueante': eh_bloqueante(MOTIVO_AREA_EM_OUTRA_UNIDADE),
     }
 
 

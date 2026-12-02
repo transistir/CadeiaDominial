@@ -11,7 +11,8 @@ from dominial.models import Lancamento
 from ia_ocr.models import CampoSugerido, ImportacaoIA, OcrJobTransicao
 
 from .test_revisao_formulario_view_base import (
-    RevisaoFormularioBase, post_do_html,
+    RevisaoFormularioBase,
+    post_do_html,
 )
 
 
@@ -160,9 +161,9 @@ class AreaEmOutraUnidadeSalvarTest(RevisaoFormularioBase):
         payload = self._payload_de_tres_atos()
         payload['acts'] = [payload['acts'][0]]
         payload['acts'][0]['area'] = {
-            **self._campo('120.00', 'área construída 120,00 m2'),
-            'unidade': 'm2',
-            'raw': '120,00 m2',
+            **self._campo('12.50', 'área 12,50 ha'),
+            'unidade': 'alqueires',
+            'raw': '12,50 alqueires',
         }
         self.job.extracoes.all().delete()
         self.extracao = self._aberta(payload)
@@ -204,7 +205,7 @@ class AreaEmOutraUnidadeSalvarTest(RevisaoFormularioBase):
         )
         self.assertFalse(ImportacaoIA.objects.filter(ocr_job=self.job).exists())
         self.assertIn(
-            'A área foi lida em unidade diferente de hectare',
+            '12,5 alqueires no documento',
             ' '.join(self.mensagens(resposta)),
         )
         html = resposta.content.decode()
@@ -212,7 +213,7 @@ class AreaEmOutraUnidadeSalvarTest(RevisaoFormularioBase):
             html,
             r'name="descartar_area"[^>]*form="lancamento-form"',
         )
-        self.assertIn('Área lida em m², descartada pelo revisor.', html)
+        self.assertIn('Área lida em alqueires, descartada pelo revisor.', html)
         campo = self.extracao.campos.get(chave='/acts/0/area')
         self.assertEqual(campo.status_revisao, 'sugerido')
         self.assertFalse(campo.area_convertida)
@@ -269,7 +270,10 @@ class DuplicataTest(RevisaoFormularioBase):
 
         self.assertEqual(resposta.status_code, 200)
         self.assertEqual(self.contagens(), antes)
-        self.assertIn('Tipo de lançamento é obrigatório', self.mensagens(resposta))
+        self.assertIn(
+            'Tipo de lançamento é obrigatório',
+            ' '.join(self.mensagens(resposta)),
+        )
         html = resposta.content.decode()
         self.assertIn('texto digitado', html)
         self.assertRegex(html, r'name="numero_lancamento_simples"[^>]*value="7"')

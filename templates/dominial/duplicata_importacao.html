@@ -183,6 +183,7 @@
                 <input type="hidden" name="numero_lancamento_simples" value="{{ form_data.numero_lancamento_simples|default_if_none:'' }}">
                 <input type="hidden" name="data" value="{{ form_data.data|default_if_none:'' }}">
                 <input type="hidden" name="observacoes" value="{{ form_data.observacoes|default_if_none:'' }}">
+                <input type="hidden" name="analise_texto" value="{{ form_data.analise_texto|default_if_none:'' }}">
                 <input type="hidden" name="livro_documento" value="{{ form_data.livro_documento|default_if_none:'' }}">
                 <input type="hidden" name="folha_documento" value="{{ form_data.folha_documento|default_if_none:'' }}">
                 <input type="hidden" name="cartorio" value="{{ form_data.cartorio|default_if_none:'' }}">
@@ -207,6 +208,9 @@
                 <!-- Preservar cartórios de origem -->
                 {% for cartorio in form_data.cartorio_origem %}
                 <input type="hidden" name="cartorio_origem[]" value="{{ cartorio }}">
+                {% endfor %}
+                {% for cartorio_nome in form_data.cartorio_origem_nome %}
+                <input type="hidden" name="cartorio_origem_nome[]" value="{{ cartorio_nome }}">
                 {% endfor %}
                 
                 <!-- Preservar livros de origem -->
