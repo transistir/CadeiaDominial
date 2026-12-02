@@ -133,6 +133,42 @@ class RenderTelaTextoTestParte:
         self.assertLess(instrucao, area)
         self.assertLess(area, confirmar)
 
+    def test_instrucao_de_matricula_e_renderizada(self):
+        self.documento.tipo.tipo = 'matricula'
+        self.documento.tipo.save(update_fields=['tipo'])
+
+        resposta = self.client.get(self.url_tela(pagina=1))
+
+        self.assertEqual(resposta.context['instrucoes_texto'], (
+            'Cada ato numa linha própria com o marcador R-1, R-2… ou AV-1, '
+            'AV-2… (hífen e número). O texto antes do primeiro marcador é a '
+            'abertura da matrícula.'
+        ))
+        self.assertContains(resposta, 'Cada ato numa linha própria com o marcador R-1, R-2…')
+
+    def test_instrucao_de_transcricao_e_renderizada(self):
+        self.documento.tipo.tipo = 'transcricao'
+        self.documento.tipo.save(update_fields=['tipo'])
+
+        resposta = self.client.get(self.url_tela(pagina=1))
+
+        self.assertEqual(resposta.context['instrucoes_texto'], (
+            'O texto principal (a transmissão) fica no início. Antes de cada '
+            'averbação, uma linha só com AV-1, AV-2…, na ordem. Nunca use R- em '
+            'transcrição. Sem as linhas AV-n, o documento inteiro vira um ato só.'
+        ))
+        self.assertContains(resposta, 'Nunca use R- em transcrição.')
+
+    def test_tipo_desconhecido_nao_quebra_a_tela(self):
+        self.documento.tipo.tipo = 'tipo-desconhecido'
+        self.documento.tipo.save(update_fields=['tipo'])
+
+        resposta = self.client.get(self.url_tela(pagina=1))
+
+        self.assertEqual(resposta.status_code, 200)
+        self.assertIsNone(resposta.context['instrucoes_texto'])
+        self.assertNotContains(resposta, 'Cada ato numa linha própria')
+
     def test_pagina_editada_avisa_acima_do_texto_e_destaca_o_confirmar(self):
         services.editar_pagina(self.job, 1, 'primeira editada')
         conteudo = self.client.get(self.url_tela(pagina=1)).content.decode()

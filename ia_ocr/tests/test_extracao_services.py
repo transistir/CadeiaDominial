@@ -58,6 +58,11 @@ class ExtracaoFixtureMixin:
             textos=[TEXTO_PAGINA_1.replace('MATRÍCULA', 'MATR1CULA'), 'Verso sintético.'],
             criado_por=self.usuario,
         )
+        agora = timezone.now()
+        for pagina in self.job.paginas.all():
+            pagina.texto_confirmado = pagina.texto_ocr
+            pagina.confirmado_em = agora
+            pagina.save(update_fields=['texto_confirmado', 'confirmado_em'])
         documento = self.job.documento_digital.documento
         documento.tipo.tipo = 'matricula'
         documento.tipo.save(update_fields=['tipo'])

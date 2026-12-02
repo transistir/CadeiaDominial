@@ -28,6 +28,21 @@ from ..models import (
 from .resposta import _pagina_pedida, _url_tela
 
 
+# O texto exato virá do perfil do OCR, que define os padrões do segmentador.
+INSTRUCOES_TEXTO = {
+    'matricula': (
+        'Cada ato numa linha própria com o marcador R-1, R-2… ou AV-1, '
+        'AV-2… (hífen e número). O texto antes do primeiro marcador é a '
+        'abertura da matrícula.'
+    ),
+    'transcricao': (
+        'O texto principal (a transmissão) fica no início. Antes de cada '
+        'averbação, uma linha só com AV-1, AV-2…, na ordem. Nunca use R- em '
+        'transcrição. Sem as linhas AV-n, o documento inteiro vira um ato só.'
+    ),
+}
+
+
 def _sem_atos_elegivel(extracao) -> bool:
     """Flag ligada e a única coisa que falta são os atos (issue #262)."""
     return services.pode_finalizar_sem_atos(extracao)
@@ -97,11 +112,6 @@ def texto_job_ocr(request, tis_id, imovel_id, documento_id, job_id):
     editadas = [p for p in paginas if p.estado == ESTADO_EDITADA]
     confirmadas = len(paginas) - len(nao_confirmadas) - len(editadas)
     pode_extrair, motivo_sem_extracao = views._disponibilidade_extracao(job, paginas)
-    # #314: um clique do upload ao formulário — a tela submete sozinha o
-    # "Extrair campos" quando ainda não há extração (o POST segue o fluxo normal).
-    auto_extrair = bool(
-        pode_extrair and editavel and job.extracao_vigente() is None
-    )
 
     return views.render(request, 'ia_ocr/confirmacao_texto.html', {
         'tis': tis,
@@ -123,8 +133,8 @@ def texto_job_ocr(request, tis_id, imovel_id, documento_id, job_id):
         'faltam': len(nao_confirmadas) + len(editadas),
         'todas_confirmadas': confirmadas == len(paginas),
         'pode_extrair': pode_extrair,
-        'auto_extrair': auto_extrair,
         'motivo_sem_extracao': motivo_sem_extracao,
+        'instrucoes_texto': INSTRUCOES_TEXTO.get(documento.tipo.tipo),
         # Bulk só quando há o que confirmar e o usuário não editou nada.
         'tem_editadas': bool(editadas),
         'pode_confirmar_todas': editavel and bool(nao_confirmadas) and not editadas,
