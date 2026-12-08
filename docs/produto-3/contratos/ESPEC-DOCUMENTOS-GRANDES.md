@@ -1,286 +1,328 @@
-# Especificação — documentos grandes na extração assistida
+# Especificação — documentos grandes (v3, trabalho por partes)
 
-Status: v2 (07/12/2026) — perguntas da §6 respondidas; decisões na §7.
-Substitui a v1. O que mudou: §4 reescrita para a revisão ato por ato; §7 nova.
+Status: v3 (08/12/2026), definida com o RT a partir da jornada do analista.
+**Substitui a v2.** A extração assíncrona do documento inteiro (proposta de
+06/12, ExtracaoJob + worker) fica SUSPENSA: ver §7.
 Vale para os dois perfis: ocr-service (dono da API) e Umbelino (consumidor).
-Cada perfil copia este arquivo para o próprio repositório e responde às
-perguntas da §6 sobre a sua parte. Ninguém implementa antes de §6 respondida.
+Nada é implementado antes das verificações da §8.
 
-Respostas do perfil **Umbelino**: §8 (U1–U5, 07/12/2026). O perfil ocr-service
-responde O1–O7 no repositório dele.
+## 1. Princípios
 
-## 1. Princípio único
+1. **Perto do fluxo atual.** Documento pequeno continua exatamente como hoje.
+   Documento grande é tratado como uma sequência de "pequenos documentos",
+   reaproveitando as telas e o código existentes.
+2. **Nenhum ato some em silêncio.** Todo ato chega à tela extraído ou marcado
+   como não extraído, com motivo.
+3. **O analista comanda o ritmo.** Nada é extraído sem ele pedir; isso poupa a
+   API para os outros usuários.
+4. **Nenhum campo novo no banco para respostas de IA.** Se o controle das
+   partes exigir armazenamento novo, isso é levantado e aprovado antes (§8).
+5. **A interação central é texto do OCR ↔ formulário.**
 
-**Nenhum ato pode sumir em silêncio.** Todo ato que existe no documento chega
-à tela do analista de uma de duas formas:
-- extraído (com os flags de revisão por campo), ou
-- marcado como NÃO EXTRAÍDO, com o motivo, e o documento avisa quais atos
-  ficaram de fora (ex.: "atos 21–46 não extraídos: prazo do job").
+## 2. Quando o documento é dividido
 
-Isso vale para qualquer causa: limite, prazo, erro do provedor, restart.
-O texto do aviso NUNCA vai para `observacoes` (campo de análise do analista).
+- Até 5 páginas (≈90% dos documentos): **uma parte só = fluxo atual**.
+- Mais de 5 páginas: dividido em partes de ~5 páginas. O tamanho (5) é
+  configurável. As partes não precisam ter o mesmo tamanho (§4, P4).
 
-## 2. O que conta como "documento grande"
+## 3. Jornada do analista
 
-Grande não é só "muitos atos". São quatro casos diferentes e todos precisam
-estar cobertos:
+1. O analista abre um documento com mais de 5 páginas. Uma janela avisa:
+   - "Este documento será trabalhado em X partes, do fim para o começo."
+   - "O sistema considera que as páginas do PDF estão na ordem correta.
+     Se não estiverem, corrija o PDF antes de continuar."
+2. A **parte 1 é a do fim do documento** (onde estão os atos de maior
+   número). O sistema faz o OCR dessa parte.
+3. O analista revisa o texto da parte e pede a extração.
+4. Os atos extraídos aparecem na barra lateral, na ordem de hoje (maior
+   número em cima). Ele revisa cada ato no formulário e salva.
+5. Antes de salvar, se algo estiver errado, ele volta ao texto da parte,
+   corrige e pede a reextração (só dos atos não salvos).
+6. Depois de salvar um ato, voltar atrás exige apagar o lançamento; o
+   sistema avisa isso.
+7. Quando quiser, ele pede a próxima parte (a anterior no documento).
+8. A última parte é a do começo do documento, com a abertura (que fica no
+   fim da barra lateral, como hoje).
+9. Ele pode parar e voltar outro dia; o sistema mostra em que parte parou.
 
-| Caso | Exemplo | Risco |
-|---|---|---|
-| G1. Muitos atos | matrícula com 46 atos | tempo, custo, tela com muitos lançamentos |
-| G2. Muitas páginas | transcrição longa digitalizada | tamanho do corpo do POST, tempo de OCR |
-| G3. Um ato gigante | segmentação sem marcadores vira 1 ato só (fallback) | passa do contexto do modelo ou do max_tokens; extrai metade sem avisar |
-| G4. Atos falsos demais | segmentador corta em marcadores errados e gera 200 "atos" | custo descontrolado, tela inutilizável |
+## 4. Regras das partes
 
-## 3. Regras (comportamento esperado)
+P1. **Ordem:** partes do fim para o começo do documento.
 
-R1. Ordem: os atos saem na ordem em que aparecem no documento, sempre.
+P2. **OCR por parte:** cada parte tem o OCR do seu intervalo de páginas.
+    Adiantar o OCR da próxima parte enquanto o analista revisa é opcional:
+    fazer o que for mais simples de implementar.
 
-R2. Falha parcial: erro do provedor num ato marca SÓ aquele ato como não
-    extraído (motivo `erro_provedor`); o job continua e termina `succeeded`.
-    `failed` só quando nada pôde ser extraído (ex.: entrada inválida).
+P3. **Extração sob pedido:** a extração de uma parte só começa quando o
+    analista pede.
 
-R3. Prazo do job: ato não processado até o prazo sai como não extraído
-    (motivo `prazo_do_job`); o job termina `succeeded` com o que conseguiu.
+P4. **Ato na fronteira:** indo do fim para o começo, o texto do topo da
+    parte (antes do primeiro marcador de ato) normalmente é o final de um ato
+    que começou na página anterior. Esse trecho **não é extraído** na parte
+    atual: fica guardado e é extraído junto com a parte seguinte, quando o
+    início do ato aparecer. Regra geral: um ato só é extraído quando o seu
+    início e o seu fim estão em texto já revisado. Alternativa permitida, se
+    for mais simples: estender a parte para trás até o início do ato.
+    A tela explica: "o ato que começa antes da página N aparecerá na próxima
+    parte".
 
-R4. Teto de segurança contra G4: existe um limite alto de atos por documento
-    (valor a definir pelos dados da §6), acima do qual o serviço NÃO extrai
-    nada além do teto e marca o restante com motivo `limite_de_seguranca`.
-    É proteção contra segmentação errada, não limite de operação normal.
+P5. **Parte sem nenhum marcador de ato:** não vai direto para o modelo. A
+    tela avisa: "não identificamos a separação dos atos nestas páginas;
+    marque os atos no texto antes de extrair" (antigo D10).
 
-R5. Ato gigante (G3): se o texto de um ato passa do que cabe no modelo, ou a
-    resposta é cortada por max_tokens, o ato sai com requer_revisao e motivo
-    `ato_truncado` — nunca como extração completa.
+P6. **Barra lateral:** a ordem continua a de hoje (maior número em cima, a
+    abertura por último). Os atos de cada parte nova entram abaixo dos que já
+    estão lá.
 
-R6. Justiça: um documento grande não pode ocupar todas as vagas de chamada.
-    Há teto por job abaixo do global; um documento pequeno de outro analista
-    começa em segundos mesmo com um grande em andamento.
+P7. **Reextração de uma parte:** refaz só os atos NÃO salvos daquela parte e
+    descarta a extração anterior desses atos. Atos salvos não são tocados.
 
-R7. Reextração durante job ativo: o pedido novo substitui o antigo; o
-    resultado atrasado do antigo é descartado (guard de reserva). Nunca
-    sobrescreve a versão mais nova.
+P8. **Ato salvo:** para refazer, o sistema avisa "este ato já foi salvo;
+    apague o lançamento para refazer". Para isso, o sistema precisa saber que
+    ato extraído virou qual lançamento (ver V3 na §8).
 
-R8. Restarts: reiniciar o worker do Umbelino retoma o acompanhamento;
-    reiniciar o ocr-service (estado em memória) leva a "refazer extração"
-    com botão, sem erro genérico e sem duplicar lançamentos.
+P9. **Evidência no formulário:** ao passar o mouse sobre o marcador de
+    página que já aparece embaixo do campo ("p.2"), aparece o trecho do texto
+    que originou o preenchimento (campo `evidencia` do contrato A3). Sem
+    evidência, mostra só a página. Não há tela lado a lado.
 
-R9. Custo visível: o resultado traz número de chamadas e atos processados,
-    para a régua calcular custo por documento.
+P10. **Retomar:** ao voltar ao documento, o analista vê quais partes já têm
+     OCR, quais foram extraídas e quais atos foram salvos. O ideal é tirar
+     isso dos dados que já existem (ver V2).
 
-R10. PII: logs só com ids, contagens, tempos e motivos.
+## 5. Atos não extraídos
 
-## 4. Tela (Umbelino) — revisão ato por ato (fluxo vigente em develop)
+Continua da v2: ato que não pôde ser extraído (erro do provedor, resposta
+cortada, ato vazio) sai marcado, com motivo, e a tela mostra o aviso. O texto
+do aviso nunca vai para `observacoes`.
+- `erro_provedor`: falha só daquele ato; a parte segue.
+- `ato_truncado`: resposta cortada por max_tokens.
+- `ato_vazio`: nenhum campo preenchido → sempre requer revisão.
+- `limite_de_seguranca`: mais de 150 atos numa parte (proteção contra
+  segmentação errada; não deve acontecer em operação normal).
 
-- Durante o job: "extraindo… 12 de 46 atos", tempo decorrido, botão de
-  extração desabilitado, sem disparo automático repetido (#314).
-- No fim: aviso no topo da revisão listando os atos não extraídos e o motivo
-  (vem de `motivos` do documento; é informação de tela, não vai para o banco).
-- Dentro do formulário de cada ato: destacar os CAMPOS com requer_revisao.
-  O flag do ato (97% marcados) não serve de sinal.
-- Na barra lateral (uma aba por ato): mostrar quantos campos a revisar
-  ("3 a revisar") e a etiqueta "não extraído" quando for o caso, em vez de
-  um alerta genérico por ato.
-- Nada de campo novo no banco para isso: tudo sai do payload da extração que
-  já é guardado.
+## 6. O que continua valendo da v2
 
-## 5. Testes de aceite (no servidor de testes, documentos do conjunto dev)
+- Teto de corpo: cliente Umbelino 2 MiB; /v1/extract com teto próprio de
+  5 MiB e 413 `ENTRADA_GRANDE_DEMAIS` com mensagem clara na tela.
+- Justiça entre usuários: teto de chamadas por pedido abaixo do global
+  (6 de 8).
+- Custo visível no resultado: `meta.chamadas`, `meta.atos_processados`.
+- `observacoes` da extração não é mapeada para Lancamento.observacoes (D9).
+- Destaque por CAMPO dentro do formulário de cada ato; na aba, "N a
+  revisar".
+- Logs só com ids, contagens, tempos e motivos.
 
-Nenhum documento dos conjuntos de teste é usado aqui.
+## 7. Suspenso
 
-| # | Cenário | Esperado |
-|---|---|---|
-| A1 | doc com mais atos do dev (≥40) | todos extraídos na ordem, tempo e custo registrados |
-| A2 | transcrição sem marcadores (fallback de 1 ato) | sai extraída ou `ato_truncado`; nunca completa falsa |
-| A3 | doc com mais páginas do dev | POST aceito, sem erro de tamanho |
-| A4 | A1 em andamento + doc de 5 atos de outro usuário | o pequeno começa em segundos (R6) |
-| A5 | recarregar a página no meio de A1 | retoma o progresso |
-| A6 | reiniciar o worker no meio de A1 | retoma e termina |
-| A7 | reiniciar o ocr-service no meio de A1 | "refazer extração", sem lançamento duplicado |
-| A8 | reextrair com texto editado durante A1 | só o resultado novo fica |
-| A9 | provedor falhando num ato (simulado) | só aquele ato marcado; job `succeeded` |
-| A10 | doc acima do teto de segurança (sintético) | extrai até o teto, resto marcado |
+A extração assíncrona do documento inteiro (POST 202 + job_id, fila
+ExtracaoJob e worker no Umbelino, prazo de 900 s). Com partes de ~5 páginas
+(~8 atos), a extração de uma parte tende a caber numa chamada normal, abaixo
+do corte de 100 s do Cloudflare. Ela só volta se a medição V5 mostrar que uma
+parte típica não cabe.
 
-Cada cenário produz: atos no documento × extraídos × marcados (com motivo),
-tempo total, chamadas, e confirmação de que nenhum ato sumiu.
+## 8. Verificações técnicas antes de implementar (pelos agentes)
 
-## 6. Perguntas a responder antes de implementar (com dados, não suposição)
+ocr-service:
+- V1. O Datalab aceita processar um intervalo de páginas do PDF? Quanto tempo
+  leva para ~5 páginas (p50/p95)? Se não aceitar, qual a alternativa mais
+  simples (ex.: o Umbelino recortar o PDF)?
+- V4. Com que frequência o campo `evidencia` vem preenchido e corresponde ao
+  texto, por campo, nos dados da validação do #120?
+- V5. Com os dados do 3×156, tempo da extração para ~8 atos (p50/p95/máx).
+  Cabe em 100 s?
+- V6. O segmentador consegue trabalhar sobre o texto de uma parte e devolver
+  separadamente o trecho inicial sem marcador (P4)?
 
-Umbelino (produção, SOMENTE pelo usuário inventario_ro):
-- U1. Distribuição de lançamentos por documento: p50, p90, p99, máximo,
-  separado por matrícula e transcrição. Só contagens, sem PII.
-- U2. Distribuição de páginas por documento digital (mesmas estatísticas).
-- U3. Como a tela de revisão se comporta com 40+ atos pré-preenchidos?
-  (Mostra todos de uma vez? Salva todos juntos? Há paginação?) Responder
-  pelo código.
-- U4. Para onde vai `observacoes` vinda da extração hoje (código).
-- U5. Há limite de tamanho de corpo no caminho Umbelino → ocr-service
-  (nginx/proxy)? Qual?
+Umbelino:
+- V2. Como o OCR é guardado hoje por documento (modelo, páginas, estados)?
+  Dá para ter OCR por intervalo de páginas usando o que existe? Se exigir
+  campo ou tabela nova, descreva e aguarde aprovação.
+- V3. Existe hoje ligação entre o ato extraído e o lançamento salvo a partir
+  dele? Se não, o que seria preciso (sem campo novo para resposta de IA)?
+- V7. O que o marcador "p.N" embaixo do campo faz hoje, e de onde vem?
+- V8. A revisão de texto atual funciona por página? Dá para restringi-la às
+  páginas de uma parte?
+- V9. Quanto do fluxo atual (texto → extrair → revisar ato a ato → salvar)
+  serve sem mudança para uma parte? Liste só o que muda.
 
-ocr-service (corpus dev, só contagens):
-- O1. Distribuição de atos segmentados por documento e do tamanho do maior
-  ato (em tokens). Quantos caem no fallback de 1 ato?
-- O2. O que acontece hoje quando um ato passa do contexto ou a resposta é
-  cortada por max_tokens? Sai marcado ou sai como completo?
-- O3. Limite de corpo no /v1/extract (app e proxy/Cloudflare).
-- O4. Tempo e chamadas estimados para o maior documento de U1 com o teto
-  por job proposto; o prazo de 900 s é suficiente?
-- O5. Valor proposto para o teto de segurança (R4) a partir de U1/O1.
+Cada perfil responde a sua parte, sem implementar, e estima o esforço.
 
-## 7. Decisões fechadas (07/12, com os dados da §6)
+## 9. Respostas do Umbelino (V2, V3, V7, V8, V9 — 08/12/2026)
 
-Dados de referência: produção (U1) matrícula p99 27 / máx 91 lançamentos,
-transcrição p99 10 / máx 43; 11 docs com 40+ (0,24%). Dev (O1) máx 45 atos
-segmentados; maior ato 61k chars. Páginas (U2) p99 16, máx 102.
-Obs.: lançamentos registrados subestimam atos (pares que se anulam não são
-lançados), por isso o teto tem folga.
+Método: leitura do código em `origin/develop` (`42187792`). Nenhuma
+implementação. Esforço em dias de dev, 1 dev familiarizado, com testes; é
+ordem de grandeza, não compromisso de prazo.
 
-D1. Teto de segurança (R4): 150 atos por documento. Acima disso, extrai até
-    150 e marca o resto com `limite_de_seguranca`. O LIMITE_ATOS=300 do
-    Umbelino fica como sanidade (rejeição de payload absurdo).
-D2. Teto por job (R6): 6 chamadas simultâneas por job, global 8. Um doc
-    pequeno sempre tem vaga.
-D3. Prazo do job: 900 s. O ocr-service confirma por cálculo que 150 atos com
-    teto 6 cabem; se não couber, avisa antes de implementar.
-D4. Corpo: o cliente Umbelino mantém 2 MiB (texto de 102 páginas fica muito
-    abaixo disso). O /v1/extract ganha teto próprio de 5 MiB com 413
-    `ENTRADA_GRANDE_DEMAIS`. Erro de tamanho aparece na tela com mensagem
-    clara. Não é preciso mexer no Cloudflare.
-D5. Falha parcial (R2): erro do provedor num ato marca só esse ato
-    (`erro_provedor`); job `succeeded`. `failed` só quando nada foi extraído
-    ou a entrada é inválida.
-D6. Ato vazio/truncado (R5): resposta cortada por max_tokens → `ato_truncado`;
-    ato sem nenhum campo preenchido → sempre requer_revisao com `ato_vazio`.
-    Nenhum ato sai vazio sem marca.
-D7. Restart do ocr-service (R8): o worker do Umbelino, ao receber 404, reenvia
-    sozinho UMA vez (tentativa nova); se falhar de novo, mostra
-    "refazer extração".
-D8. Custo (R9): o resultado traz `meta.chamadas` e `meta.atos_processados`.
-D9. observacoes: o ocr-service não envia; o Umbelino deixa de mapear
-    /acts/*/observacoes da extração para Lancamento.observacoes (defesa em
-    profundidade; o campo é do analista).
-D10. Segmentação que falhou (G3): documento com 1 ato só e texto grande não
-    vai direto para o modelo. A tela avisa o analista: "não identificamos a
-    separação dos atos; marque os atos no texto antes de extrair". O limiar
-    sai dos dados do dev (ver pergunta O6). R5 continua valendo se passar.
+### V2 — OCR por documento hoje; intervalo de páginas
 
-Perguntas abertas:
-- O6. Nos 156 docs do dev, compare atos segmentados × lançamentos rotulados
-  por documento. Quantas matrículas com 1 ato segmentado têm 2+ lançamentos
-  rotulados (falha de segmentação)? Que marcadores o segmentador perdeu
-  (só o padrão, sem conteúdo)? Que limiar (chars ou páginas) separa ato único
-  legítimo de falha?
-- O7. Dos 349 atos sem nenhum campo preenchido (16% de 2.187): quantos são
-  falha de parse, quantos atos sem conteúdo extraível, quantos outra causa?
+**Por documento.** Cada pedido de OCR é um `OcrJob` ligado a
+`DocumentoDigital` (`ia_ocr/models/job.py:32-83`): `status` de 8 valores
+(`ia_ocr/estados.py:15-33`), `page_count`, `origem`, `dpi`, `sha256_pdf`,
+`timings_ms`. Não existe "o job do documento": vários jobs por documento são
+válidos — o próprio código registra "vários pendentes legítimos para o mesmo
+documento" (`ia_ocr/services/jobs.py:57-59`). A única trava é um job **ativo**
+(pendente/em execução) por arquivo (`ia_ocr/services/jobs.py:72-81`,
+`dominial/views/documento_digital_views.py:477-490`).
 
-## 8. Respostas do Umbelino (U1–U5, 07/12/2026)
+**Por página.** `PaginaOcr` (`ia_ocr/models/job.py:255-285`): `numero_pagina`
+inteiro, `unique_together (ocr_job, numero_pagina)`, `texto_ocr`,
+`texto_corrigido`, `texto_confirmado`, `confirmado_em/por`, `versao`,
+`blocos`. O estado da página é **derivado**, não é coluna: não confirmada /
+confirmada / editada (`job.py:291-309`). A numeração é a `pages[].page`
+devolvida pelo serviço (`ia_ocr/backends.py:339-351`) e a finalização exige
+exatamente 1..`page_count` (`ia_ocr/services/conclusao.py:42-57`).
 
-Método: U1 e U2 em **produção**, conexão como `inventario_ro` (role sem
-superusuário), somente `SELECT`/contagem e leitura dos PDFs do volume; nenhuma
-escrita. U3–U5 por leitura do código em `origin/develop` (`42187792`).
+**Dá para ter OCR por intervalo com o que existe? Guardar sim; pedir não.**
 
-### U1 — lançamentos por documento (produção)
+- Guardar: sim. Um job "de parte" com `PaginaOcr` só das páginas N..M é válido
+  nas tabelas atuais e a parte sai das próprias páginas (mín/máx) — P10 não
+  precisa de tabela.
+- Pedir: não. `OcrJob` não tem campo de intervalo (`job.py:32-83`) e a
+  requisição ao ocr-service só leva `job_id`, `dpi`, `timeout_seconds`,
+  `max_pages` (`ia_ocr/ocr_client/cliente.py:95-105`; `backends.py:201-210`
+  e `:280-287`). `max_pages` é teto, não intervalo.
+- Numeração: se o Umbelino recortar o PDF (`pypdf` já é dependência,
+  `requirements.txt:14`), as páginas voltam como 1..5 e precisam ser
+  remapeadas para 16..20; sem isso o selo "p.N"
+  (`ia_ocr/formulario/texto.py:72-77`) e o link `#page=N`
+  (`ia_ocr/views/jobs.py:149`) apontam para a página errada.
 
-Base: `dominial_documento` × `dominial_lancamento`; um documento por imóvel.
-Contagens apenas, sem id, número, parte ou qualquer campo de conteúdo.
+**Conclusão: exige campo novo — parei aqui, aguardando aprovação.**
 
-| Tipo | Docs | Docs com atos | p50 | p90 | p99 | Máx | ≥20 atos | ≥40 atos |
-|---|---|---|---|---|---|---|---|---|
-| Matrícula | 2.376 | 2.191 | 4 | 8 | 27 | **91** | 33 | **10** |
-| Transcrição | 2.418 | 2.130 | 2 | 4 | 10 | **43** | 4 | 1 |
+- Proposta mínima: duas colunas anuláveis em `OcrJob`: `pagina_inicial`,
+  `pagina_final` (NULL = documento inteiro). Nenhuma tabela nova.
+- Uso: a criação valida o intervalo; o worker recorta o PDF, envia o recorte
+  e a finalização soma o offset antes de gravar `PaginaOcr.numero_pagina`,
+  mantendo a numeração absoluta e o contrato de extração
+  (`meta.pages_used ⊆ páginas do job`, `ia_ocr/extracao_schema.py:299-301`).
+- A alternativa "ocr-service aceita intervalo e devolve números absolutos"
+  (V1) não elimina a coluna: o worker ainda precisa saber qual intervalo
+  pedir, e hoje isso não está guardado em lugar nenhum.
+- Descartado: criar um `DocumentoDigital` recortado por parte — duplica o
+  documento na hierarquia, quebra o link do PDF e a numeração.
 
-- 473 documentos sem nenhum lançamento (185 matrícula + 288 transcrição):
-  cadastro incompleto ou documento ainda não digitado. Ficam fora dos
-  percentis "com atos" acima.
-- Cauda: 11 documentos com 40+ atos = **0,24%** do acervo. É o universo real
-  de G1; A1/A10 precisam de um desses (ou sintético).
+**Esforço (após aprovação):** 3–4 dias (migração + campos 1d; recorte e
+offset na finalização 1–1,5d; criação da parte + testes 1d). O V1 reduz o
+recorte local, não a coluna.
 
-### U2 — páginas por documento digital (produção)
+### V3 — ligação entre ato extraído e lançamento
 
-Base: os 1.330 PDFs de `media/documentos_digitais` (1.316 linhas em
-`dominial_documentodigital`; 14 arquivos órfãos). Contagem de páginas lida do
-próprio PDF, não estimada.
+**Existe.** `ImportacaoIA` (`ia_ocr/models/registro.py:29-79`): `campo` →
+`CampoSugerido`, `lancamento` → `Lancamento` (SET_NULL), `modelo='Lancamento'`,
+`objeto_id`, `pagina`, `ocr_job`; um vínculo por objeto criado
+(`unique_together (modelo, objeto_id)`, `:79`).
 
-| p50 | p90 | p95 | p99 | Máx |
-|---|---|---|---|---|
-| 2 | 5 | 7 | 16 | **102** |
+- Gravada ao salvar o ato: `ia_ocr/revisao_ato/salvar.py:113-116` via
+  `_registros_do_ato` (`:152-189`), que registra `('Lancamento', pk, chave)`
+  na linha do ato — `chave = f'/acts/{indice}'` (`:53`).
+- Lida pela revisão: `ia_ocr/revisao_ato/consulta.py:64-69` monta
+  `{chave do ato: lancamento_id}`; `:90-91` marca `estado='importado'`; a
+  sidebar linka o lançamento (`templates/ia_ocr/_revisao_sidebar.html:26-29`).
+- Lançamento excluído: a FK vira NULL e o ato volta a pendente mantendo o
+  rastro (`consulta.py:57-60`) — é o que P8 pede.
 
-Faixas: 1 pág = 146; 2–5 = 1.090; 6–10 = 67; 11–20 = 18; 21–40 = 6;
-41+ = 3. Tamanho de arquivo: média 1,2 MB, máximo 17,9 MB (PDF, não é o
-corpo do POST).
+**Sem campo novo.** O que falta não é o vínculo, é ele sobreviver à
+reextração (P7): a consulta filtra `campo__extracao_id=extracao.pk`
+(`consulta.py:65-68`), então uma extração nova da mesma parte mostraria atos
+já salvos como pendentes — e `salvar_ato` só barra "já salvo" dentro da mesma
+extração (`salvar.py:75-82`). Risco real de lançamento duplicado na
+reextração.
 
-Observação de método: 302 PDFs (23%) usam criptografia **AES** e o `pypdf`
-não abre sem a lib `cryptography` (mensagem literal:
-`cryptography>=3.1 is required for AES algorithm`); nesses a contagem veio do
-fallback por `/Type /Page` no arquivo. Todos os 1.330 foram contados.
+- Correção sem coluna nova: ao criar a extração nova, repontar
+  `ImportacaoIA.campo` dos atos salvos para o `CampoSugerido` do mesmo ato
+  (casar por rótulo/número do ato, não por índice). É regra, não schema.
 
-### U3 — tela de revisão com 40+ atos (código)
+**Esforço:** V3 = 0 (já existe). Carry-over da reextração (P7) = ~1 dia.
 
-Fluxo vigente em `develop` (pós-#422/#423), **não** é mais a tela única de
-campos:
+### V7 — marcador "p.N"
 
-- `revisar_job_ocr` redireciona para o **primeiro ato pendente**; cada ato é
-  uma página própria (`revisar_ato_ocr`) que renderiza o **formulário de
-  lançamento pré-preenchido** (`templates/dominial/lancamento_form.html`).
-- **Salva um ato por POST** (`_salvar_ato` → `LancamentoService` do formulário
-  manual), com rascunho na sessão ao navegar (`_navegar_entre_atos`).
-- **Sem paginação**: a sidebar (`templates/ia_ocr/_revisao_sidebar.html`)
-  renderiza **uma aba por ato**, com estado "pendente"/"✔ salvo" e
-  "em edição". 46 atos = 46 abas numa lista rolável.
-- Ordem: `revisao_ato.atos_da_revisao` percorre `dados.atos` (ordem do A3) e
-  usa `posicao`; a **exibição** da sidebar é decrescente com "Abertura" por
-  último (regra do dono, #370). Salvar e navegar seguem a ordem natural.
-- Não existe "salvar todos juntos": a conclusão é ato a ato; ato já salvo
-  leva à edição do lançamento.
+- Quem cria: JS da revisão, `static/dominial/js/ocr_revisao_formulario.js:134-167`;
+  o selo é um `<button>` com `'p. ' + info.pagina` (`:138`), inserido ao lado
+  do input (`:169-184`). Carregado só na tela de revisão
+  (`templates/dominial/lancamento_form.html:194-199`).
+- De onde vem: do `evidencias` do prefill (`ia_ocr/formulario/prefill.py:160-173`;
+  partes `ia_ocr/formulario/partes.py:7-35`; origens
+  `ia_ocr/formulario/origens.py:60-89`), montado em
+  `ia_ocr/formulario/texto.py:66-78` a partir de
+  `CampoSugerido.evidencia_pagina` / `evidencia_trecho`
+  (`ia_ocr/models/extracao.py:102-108`); a view injeta em
+  `ia_ocr/views/revisar.py:354`. O valor nasce no A3:
+  `ia_ocr/revisao/campos_payload.py:219-249` valida a página contra o texto do
+  job e exige o trecho como substring do texto vigente (senão vira pendência
+  `evidencia_invalida` / `trecho_ausente`).
+- O que faz hoje: **clique** (não hover) alterna um detalhe com o trecho
+  mascarado (`ia_ocr/mascaras.py:26`) e o link "ver a página N"
+  (`?pagina=N` na tela de texto). O `title` é genérico, sem o trecho.
+- Sem página e sem trecho: nenhum selo (`texto.py:72-73`). Com página e sem
+  trecho: só "p. N" com detalhe vazio.
+- **P9 muda:** hover (ou clique + `title` com o trecho). ~0,5 dia.
 
-Consequência para a especificação: "destacar campo" é dentro do formulário do
-ato; "N a revisar" e "não extraído" são rótulos da aba. Nenhum campo novo no
-banco — sai do payload guardado.
+### V8 — revisão de texto por página
 
-### U4 — para onde vai `observacoes` da extração (código)
+**Sim, é por página.** `confirmar_pagina` / `editar_pagina` operam em
+`(job, numero_pagina)` (`ia_ocr/services/paginas.py:65-98` e `:101-131`) com
+versão otimista (`:50-62`); a tela é uma aba por `job.paginas`
+(`ia_ocr/views/jobs.py:88-102`) e as rotas são por `numero`
+(`ia_ocr/views/paginas.py:38-136`); o estado é derivado por página
+(`ia_ocr/models/job.py:291-309`).
 
-- `ia_ocr/destinos.py` mapeia `/acts/*/observacoes` →
-  `dominial.Lancamento.observacoes`.
-- `ia_ocr/formulario/prefill.py` leva o valor ao campo `observacoes` do
-  formulário do ato; `ia_ocr/importacao` grava em `Lancamento.observacoes`.
-- Desde #400 o campo guarda dois conteúdos: **documental** (literal, sem
-  prefixo) e **analítico** (`[ANÁLISE — autor — data] … [/ANÁLISE]`,
-  servidor-only, em `dominial/services/observacoes_analise.py`), e alimenta
-  PDF, Excel e badge de palavra-chave.
+**Restringir a uma parte:** sim, se a parte for um job próprio — tela, travas
+e a régua "todas confirmadas" (`ia_ocr/views/resposta.py:73-90`;
+`ia_ocr/services/extracao.py:119-122`) passam a valer por parte sem mudança.
+No desenho "um job com subconjunto de páginas" há duas guardas a mudar (as
+mesmas linhas) e o "Confirmar todas" (`ia_ocr/services/paginas.py:134-162`).
 
-Portanto o aviso de "ato não extraído" **não pode** ir para esse campo: viraria
-texto documental. D9 remove o mapeamento (defesa em profundidade) e fica
-rastreado em issue própria.
+**Esforço:** 0 no desenho "parte = job"; 1 dia no desenho "subconjunto".
 
-### U5 — limite de corpo no caminho Umbelino → ocr-service
+### V9 — o que serve sem mudança / o que muda
 
-- **Cliente (Umbelino):** `EXTRACAO_MAX_BYTES_REQUISICAO` = 2 MiB, conferido
-  antes do envio em `ia_ocr/extracao_client.py`; no ambiente de teste está em
-  `2097152`. Estouro → `ENTRADA_GRANDE_DEMAIS` sem sair da máquina.
-- **Corpo enviado:** um POST por job com o texto de todas as páginas
-  (`services/extracao.py`). Densidade medida no corpus dev: ~2,5 KB/página;
-  102 páginas ≈ 250 KB — **~8× de folga** para os 2 MiB.
-- **Resposta:** `EXTRACAO_MAX_BYTES_RESPOSTA` = 5 MiB. Payload medido:
-  ~7,5 KB/ato (+ ~5 KB fixos); 150 atos ≈ 1,1 MB — folga confortável.
-- **nginx do Umbelino:** `client_max_body_size 25M` (https) / `10M`, mas é
-  limite de **entrada** no Umbelino; não incide no POST de saída.
-- **ocr-service:** `/v1/extract` lê o JSON sem teto próprio hoje; o
-  `MAX_INPUT_BYTES` (50 MB) vale para upload de PDF. Daí o teto de 5 MiB da D4.
-- **Cloudflare** (na frente do `ocr-teste`): o corte observado é de **100 s de
-  leitura**, não de corpo — motivo do modo job; corpo não precisa mudar.
+**Serve sem mudança** (parte = `OcrJob` com páginas absolutas):
+- tela de texto, confirmação e edição por página (V8);
+- gate "todas as páginas confirmadas" e o POST de extração por job
+  (`ia_ocr/services/extracao.py:104-200`);
+- payload de extração só com as páginas do job (`:129-138`) e validação
+  (`ia_ocr/extracao_schema.py:299-301`);
+- revisão ato a ato — travas, rascunho, navegação, salvar
+  (`ia_ocr/revisao_ato/salvar.py:37-141`; `ia_ocr/views/revisar.py:319-398`);
+- evidência p.N/trecho (V7) e vínculo ato→lançamento (V3);
+- extração só sob clique (P3): há um único call site, o POST
+  `extrair_campos_ocr` (`ia_ocr/views/paginas.py:178-185`).
 
-### Cobertura do desenho atual (antes da implementação do assíncrono)
+**Muda:**
 
-| Regra | Hoje | Lacuna |
-|---|---|---|
-| R1 | coberta | ordem do A3 preservada; sidebar tem exceção de exibição (#370) |
-| R2 | não | erro do provedor derruba o job inteiro |
-| R3 | não | não há prazo por ato |
-| R4 | não | `LIMITE_ATOS=300` rejeita o payload todo, não marca o excedente |
-| R5 | parcial | sem detecção de `max_tokens`/`ato_truncado` |
-| R6 | não | semáforo é global, sem teto por job |
-| R7 | coberta | reserva + guard de versão (`services/extracao.py`) |
-| R8 | não | progresso não persiste; restart perde o job |
-| R9 | não | sem `meta.chamadas`/`meta.atos_processados` |
-| R10 | parcial | logs por id; falta varredura dos novos caminhos |
+1. **Entrada e navegação de partes.** Hoje o card mostra só
+   `arquivo.ocr_jobs.all|first`
+   (`templates/dominial/upload_documento_digital.html:56`) e
+   `criar_job_ocr` só evita job ativo
+   (`dominial/views/documento_digital_views.py:453-500`). Falta calcular as
+   partes de `page_count`, o botão "próxima parte" e a lista com o estado de
+   cada parte (P10). ~1,5–2 dias.
+2. **Intervalo no job** — V2, bloqueado por aprovação. 3–4 dias.
+3. **Numeração absoluta** — remap no worker/finalização, incluído no item 2.
+4. **Barra lateral entre partes (P6).** `revisao_ia.atos` vem de UMA extração
+   (`ia_ocr/views/revisar.py:355-385`; `ia_ocr/revisao_ato/consulta.py:44-93`);
+   para os atos das partes anteriores aparecerem abaixo é preciso agregar os
+   lançamentos já salvos do documento. ~1–1,5 dias.
+5. **Fronteira da parte (P4).** O trecho sem marcador no topo não pode ir
+   nesta extração: o contrato rejeita `meta.pages_used` fora das páginas do
+   job (`ia_ocr/extracao_schema.py:299-301`). Depende do V6 (o serviço dizer
+   onde começa o primeiro ato) e, no Umbelino, ou estender a parte para trás
+   (preferível, sem mudança de contrato) ou aceitar texto de fora do job.
+   ~1–2 dias, dependente do V6.
+6. **Parte sem marcador (P5/D10).** Hoje o serviço devolve 1 ato e a tela só
+   tem o caminho "sem atos" (`ia_ocr/views/revisar_sem_atos.py`). O aviso é
+   barato (~0,5 dia); a marcação manual dos atos no texto é escopo maior
+   (2–3 dias) e depende de decisão.
+7. **Reextração da parte (P7)** — carry-over do vínculo (V3). ~1 dia.
 
-Testes A1–A10: nenhum existe hoje; A9 e A10 dependem de R2/R4.
+**Total no Umbelino, fora o V2:** 4–6 dias (sem a marcação manual do D10).
+Com o V2 aprovado: 7–10 dias.
+
+Nota sobre P2: adiantar o OCR da próxima parte é só criar o job antes —
+o worker da fila já processa. Custa API sem o analista ter pedido, então o
+mais simples e coerente com o princípio 3 é não adiantar.
+
+O card do D9 (parar de mapear `observacoes` da extração para
+`Lancamento.observacoes`) continua valendo, no ciclo normal de revisão; não
+faz parte destas verificações.
