@@ -61,14 +61,17 @@ P4. **Ato na fronteira:** indo do fim para o começo, o texto do topo da
     que começou na página anterior. Esse trecho **não é extraído** na parte
     atual: fica guardado e é extraído junto com a parte seguinte, quando o
     início do ato aparecer. Regra geral: um ato só é extraído quando o seu
-    início e o seu fim estão em texto já revisado. Alternativa permitida, se
-    for mais simples: estender a parte para trás até o início do ato.
+    início e o seu fim estão em texto já revisado. A parte **não é estendida
+    para trás** (decisão de 08/12): o serviço devolve o prefixo sem marcador
+    no modo parte e o Umbelino o reenvia junto com a parte seguinte (§10).
     A tela explica: "o ato que começa antes da página N aparecerá na próxima
     parte".
 
 P5. **Parte sem nenhum marcador de ato:** não vai direto para o modelo. A
     tela avisa: "não identificamos a separação dos atos nestas páginas;
-    marque os atos no texto antes de extrair" (antigo D10).
+    coloque cada marcador no início de uma linha e tente de novo" (antigo
+    D10). É só o aviso: não há ferramenta de marcação de atos no texto
+    (decisão de 08/12).
 
 P6. **Barra lateral:** a ordem continua a de hoje (maior número em cima, a
     abertura por último). Os atos de cada parte nova entram abaixo dos que já
@@ -76,6 +79,9 @@ P6. **Barra lateral:** a ordem continua a de hoje (maior número em cima, a
 
 P7. **Reextração de uma parte:** refaz só os atos NÃO salvos daquela parte e
     descarta a extração anterior desses atos. Atos salvos não são tocados.
+    O casamento do ato entre extrações usa tipo + número e, quando o ato não
+    tem número (averbação de transcrição), tipo + posição — nunca só o
+    índice (§10).
 
 P8. **Ato salvo:** para refazer, o sistema avisa "este ato já foi salvo;
     apague o lançamento para refazer". Para isso, o sistema precisa saber que
@@ -83,8 +89,9 @@ P8. **Ato salvo:** para refazer, o sistema avisa "este ato já foi salvo;
 
 P9. **Evidência no formulário:** ao passar o mouse sobre o marcador de
     página que já aparece embaixo do campo ("p.2"), aparece o trecho do texto
-    que originou o preenchimento (campo `evidencia` do contrato A3). Sem
-    evidência, mostra só a página. Não há tela lado a lado.
+    que originou o preenchimento (campo `evidencia` do contrato A3),
+    mascarado como hoje. Sem evidência, mostra só a página. Não há tela lado
+    a lado.
 
 P10. **Retomar:** ao voltar ao documento, o analista vê quais partes já têm
      OCR, quais foram extraídas e quais atos foram salvos. O ideal é tirar
@@ -188,23 +195,19 @@ exatamente 1..`page_count` (`ia_ocr/services/conclusao.py:42-57`).
   (`ia_ocr/formulario/texto.py:72-77`) e o link `#page=N`
   (`ia_ocr/views/jobs.py:149`) apontam para a página errada.
 
-**Conclusão: exige campo novo — parei aqui, aguardando aprovação.**
+**Conclusão: exige campo novo — aprovado em 08/12/2026 (§10).** Duas colunas
+anuláveis em `OcrJob`: `pagina_inicial`, `pagina_final` (NULL = documento
+inteiro). Nenhuma tabela nova, nada além disso no schema.
 
-- Proposta mínima: duas colunas anuláveis em `OcrJob`: `pagina_inicial`,
-  `pagina_final` (NULL = documento inteiro). Nenhuma tabela nova.
-- Uso: a criação valida o intervalo; o worker recorta o PDF, envia o recorte
-  e a finalização soma o offset antes de gravar `PaginaOcr.numero_pagina`,
-  mantendo a numeração absoluta e o contrato de extração
-  (`meta.pages_used ⊆ páginas do job`, `ia_ocr/extracao_schema.py:299-301`).
-- A alternativa "ocr-service aceita intervalo e devolve números absolutos"
-  (V1) não elimina a coluna: o worker ainda precisa saber qual intervalo
-  pedir, e hoje isso não está guardado em lugar nenhum.
-- Descartado: criar um `DocumentoDigital` recortado por parte — duplica o
-  documento na hierarquia, quebra o link do PDF e a numeração.
+- V1 decidido no serviço: o intervalo é processado pelo ocr-service, que
+  devolve número de página **absoluto**. Sem recorte e sem remapeamento no
+  Umbelino.
+- Descartado no Umbelino: recortar o PDF com pypdf (302 de 1.330 PDFs de
+  produção falham no pypdf) e criar um `DocumentoDigital` recortado por parte
+  (duplica o documento na hierarquia, quebra o link do PDF e a numeração).
 
-**Esforço (após aprovação):** 3–4 dias (migração + campos 1d; recorte e
-offset na finalização 1–1,5d; criação da parte + testes 1d). O V1 reduz o
-recorte local, não a coluna.
+**Esforço reestimado (após as decisões):** 3–4 dias — ver a composição na
+§10.4.
 
 ### V3 — ligação entre ato extraído e lançamento
 
@@ -326,3 +329,137 @@ mais simples e coerente com o princípio 3 é não adiantar.
 O card do D9 (parar de mapear `observacoes` da extração para
 `Lancamento.observacoes`) continua valendo, no ciclo normal de revisão; não
 faz parte destas verificações.
+
+## 10. Decisões do RT (08/12/2026), reestimativa do V2 e plano em PRs
+
+### 10.1 Decisões
+
+- **Schema aprovado:** 2 colunas anuláveis em `OcrJob` — `pagina_inicial`,
+  `pagina_final` (NULL = documento inteiro). Nada além disso.
+- **V1 no serviço:** o ocr-service processa o intervalo e devolve número de
+  página **absoluto**. Sem recorte no Umbelino (302 de 1.330 PDFs de produção
+  falham no pypdf) e sem remapeamento de numeração.
+- **P4 sem estender a parte:** o serviço, em modo parte, devolve o prefixo sem
+  marcador; o Umbelino o guarda no payload da extração da parte (já
+  persistido, sem campo novo) e o reenvia com a parte seguinte.
+- **P5 só o aviso:** orienta a pôr cada marcador no início de uma linha. Sem
+  ferramenta de marcação de atos.
+- **P7:** o casamento do ato na reextração não pode depender só do número —
+  averbação de transcrição frequentemente não tem número. Usa tipo + número e,
+  sem número, tipo + posição; com teste em transcrição.
+- **P9:** hover no "p.N" mostra o trecho com o mesmo mascaramento de hoje.
+
+### 10.2 Adendo de contrato — V1 e V6 (campos opcionais, aditivo)
+
+Nada muda para o documento de até 5 páginas nem para quem não manda os campos.
+
+**V1 — `POST /v1/ocr/jobs`** (multipart; hoje leva `job_id`, `dpi`,
+`timeout_seconds`, `max_pages` — `ia_ocr/ocr_client/cliente.py:95-105`):
+
+- Novos campos opcionais `pagina_inicial` e `pagina_final` (inteiros, 1-based,
+  inclusivos).
+- Ausência dos dois = documento inteiro (comportamento atual). Só um dos dois,
+  invertido, `< 1` ou `> page_count` → 400 `INVALID_PAGE_RANGE`.
+- `pages[].page` continua **absoluto** no PDF (1..`page_count`) e, no
+  intervalo, o conjunto devolvido é exatamente
+  `{pagina_inicial..pagina_final}`.
+- `source.page_count` continua o total do PDF (não o tamanho do intervalo);
+  `progress.pages_done` conta só o intervalo.
+- `sha256` continua o do PDF inteiro (não há recorte).
+- Efeito no Umbelino: `ia_ocr/services/conclusao.py:42-57` passa a validar o
+  conjunto devolvido contra o intervalo do job em vez de `1..page_count`;
+  orçamento/lease pelo tamanho da parte.
+
+**V6 — `POST /v1/extract`** (JSON Umbelino → serviço; hoje leva
+`schema_version`, `job_id`, `tipo_documento`, `paginas`, `contexto` —
+`ia_ocr/services/extracao.py:129-138`):
+
+- Request, novos campos opcionais:
+  - `modo_parte` (bool, default `false`);
+  - `prefixo`: lista de `{pagina, texto}` — o prefixo recebido da parte
+    anterior. É **continuação**: entra depois do texto da parte, porque o ato
+    que ele completa começa nesta parte e termina nas páginas do prefixo.
+- Response: `extracao.prefixo` opcional, mesma forma (lista de
+  `{pagina, texto}`): o texto do topo desta parte antes do primeiro marcador,
+  **não extraído**, a ser guardado e reenviado na parte seguinte.
+- Em `modo_parte=true`, `acts` traz só atos com início e fim em texto desta
+  parte (mais o prefixo recebido).
+- `meta.pages_used` pode citar páginas do prefixo. O Umbelino aceita páginas do
+  job + páginas do prefixo (hoje só as do job:
+  `ia_ocr/extracao_schema.py:299-301`), e a evidência de campo em página do
+  prefixo é validada contra o texto do prefixo
+  (`ia_ocr/revisao/campos_payload.py:238-248`).
+- A3: nova versão **v1.3** com a propriedade opcional `prefixo` no root (o
+  contrato atual é `additionalProperties: false` e o root só tem
+  `schema_version`, `document`, `acts`, `closure`, `meta` —
+  `ia_ocr/schemas/umbelino-extracao-matricula-v1.2.json`). v1.1/v1.2 continuam
+  aceitos; v1.3 só é necessária quando o serviço devolver `prefixo`
+  (`ia_ocr/extracao_schema.py:104-105`, `:269-291`).
+- Persistência: `ExtracaoSugerida.payload_servico` já guarda o A3 inteiro
+  (`ia_ocr/services/extracao.py:151`, `:185-193`) — o prefixo fica no payload
+  da parte, **sem campo novo**. A parte seguinte lê o prefixo da extração
+  finalizada da parte anterior.
+- Regra de fluxo: "próxima parte" só é liberada quando a parte anterior foi
+  extraída e finalizada — é o que garante que o prefixo exista e que nenhum
+  ato da fronteira fique sem o início. Fora dessa ordem, a tela não extrai o
+  ato da fronteira e diz em qual parte está o início dele.
+
+### 10.3 Casamento do ato na reextração (P7)
+
+Ordem de precedência, determinística e sem campo novo:
+
+1. mesmo **tipo efetivo** (R/Av/Abertura, o do `Lancamento` já gravado) e
+   mesmo **número** normalizado, quando os dois lados têm número;
+2. sem número (averbação de transcrição): mesmo **tipo efetivo** e mesma
+   **posição** entre os atos daquele tipo na parte;
+3. empate (dois candidatos) → não casa automaticamente; a tela mostra o ato
+   como pendente com o aviso de que pode já estar salvo, e o salvar recusa
+   `ja_salvo` se o lançamento correspondente existir. Nunca cria duplicata em
+   silêncio.
+
+O teste obrigatório é o de transcrição: reextrair uma parte com averbações sem
+número e garantir que os atos salvos continuam "importado", apontando para os
+mesmos lançamentos, e que nenhum segundo lançamento é oferecido.
+
+### 10.4 Reestimativa do V2 (Umbelino, com as decisões)
+
+Sem recorte e sem remap; o custo foi para o contrato no ocr-service.
+
+- Migração + 2 colunas + validação (os dois ou nenhum; 1 ≤ inicial ≤ final ≤
+  `page_count`) + testes — 0,5 d.
+- Criação do job de parte com o intervalo (serviço de criação + cálculo das
+  partes a partir de `page_count`) — 1 d.
+- Cliente OCR: enviar `pagina_inicial`/`pagina_final` quando houver e tratar
+  `INVALID_PAGE_RANGE` — 0,5 d.
+- Finalização: validar o conjunto devolvido contra o intervalo, gravar páginas
+  absolutas, orçamento/lease pelo tamanho da parte — 0,5 d.
+- `reprocessar`/`retry` de parte (herdar o intervalo; nunca virar job do
+  documento inteiro) — 0,5 d.
+- Testes de integração com backend falso devolvendo páginas absolutas +
+  regressão do documento inteiro (≤5 páginas intocado) — 1 d.
+
+**Total: 3–4 dias** (mesma faixa de antes; risco menor, dependência do PR de
+contrato do ocr-service).
+
+### 10.5 Plano em PRs
+
+Pré-condições: merge do #120 e teste com analistas em documentos de até 5
+páginas. O6 e O7 vêm antes. A fila do roadmap (R1–R9) continua valendo; este
+plano é a sequência interna do bloco v3 e não reordena nada.
+
+| # | Repo | Escopo | Depende | Esforço |
+|---|---|---|---|---|
+| 0 | Umbelino | este documento (v3 + §9 + §10) | — | feito |
+| 0b | ocr-service | contrato V1 (intervalo, números absolutos) e V6 (`modo_parte` + `prefixo`, A3 v1.3) | — | outro perfil |
+| 1 | Umbelino | `OcrJob.pagina_inicial/pagina_final` + validação + migração; sem mudança de comportamento (NULL em tudo) | 0b (só o formato) | 0,5–1 d |
+| 2 | Umbelino | cliente/worker com intervalo, finalização por intervalo, `reprocessar`/`retry` de parte | 1, 0b-V1 | 1,5 d |
+| 3 | Umbelino | criação e navegação de partes (jornada §3, P10, aviso P5) | 2 | 1,5–2 d |
+| 4 | Umbelino | barra lateral entre partes (P6) | 3 | 1–1,5 d |
+| 5 | Umbelino | prefixo (P4): request/response, A3 v1.3 no Umbelino, persistência no payload, reenvio, evidência e `pages_used` do prefixo | 3, 0b-V6 | 1,5–2 d |
+| 6 | Umbelino | casamento na reextração (P7) + teste em transcrição | 3 | 1–1,5 d |
+| 7 | Umbelino | hover no "p.N" (P9) | — | 0,5 d |
+
+Total Umbelino: 7–10 dias, sequencial; 6 e 7 podem correr em paralelo com 4 e
+5 (arquivos diferentes). Cada PR: branch a partir da `develop` atualizada, PR
+para `develop`, testes do módulo, limite de 400 linhas por arquivo.
+
