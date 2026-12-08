@@ -62,8 +62,15 @@ P4. **Ato na fronteira:** indo do fim para o começo, o texto do topo da
     atual: fica guardado e é extraído junto com a parte seguinte, quando o
     início do ato aparecer. Regra geral: um ato só é extraído quando o seu
     início e o seu fim estão em texto já revisado. A parte **não é estendida
-    para trás** (decisão de 08/12): o serviço devolve o prefixo sem marcador
-    no modo parte e o Umbelino o reenvia junto com a parte seguinte (§10).
+    para trás** (decisão de 08/12): o serviço devolve o prefixo sem marcador e
+    o Umbelino o reenvia com a parte seguinte, como **continuação** — o
+    prefixo é o texto que vem **depois** do fim da parte. O prefixo vai no
+    envelope do /v1/extract, **fora do A3** (A3 não muda), e no pedido da
+    parte seguinte vai em campo próprio `prefixo`, não dentro de `paginas`
+    (§10.2). `modo="parte"` em todas as partes, exceto a que contém a página 1
+    (essa extrai normalmente, inclusive a abertura, e não devolve prefixo).
+    A próxima parte só é liberada quando a anterior foi **extraída** (não
+    precisa estar revisada nem salva).
     A tela explica: "o ato que começa antes da página N aparecerá na próxima
     parte".
 
@@ -96,6 +103,12 @@ P9. **Evidência no formulário:** ao passar o mouse sobre o marcador de
 P10. **Retomar:** ao voltar ao documento, o analista vê quais partes já têm
      OCR, quais foram extraídas e quais atos foram salvos. O ideal é tirar
      isso dos dados que já existem (ver V2).
+
+P11. **Prefixo alterado:** se a reextração de uma parte mudar o prefixo, o
+     último ato da parte vizinha que usou o prefixo antigo (aquele que
+     continua nas páginas desta parte) é marcado para revisão, com aviso. Se
+     ele já virou lançamento, o aviso fica no lançamento. Não bloqueia a
+     finalização; é aviso, não pendência.
 
 ## 5. Atos não extraídos
 
@@ -339,15 +352,30 @@ faz parte destas verificações.
 - **V1 no serviço:** o ocr-service processa o intervalo e devolve número de
   página **absoluto**. Sem recorte no Umbelino (302 de 1.330 PDFs de produção
   falham no pypdf) e sem remapeamento de numeração.
-- **P4 sem estender a parte:** o serviço, em modo parte, devolve o prefixo sem
-  marcador; o Umbelino o guarda no payload da extração da parte (já
-  persistido, sem campo novo) e o reenvia com a parte seguinte.
+- **A3 não muda:** o prefixo vem no **envelope** do /v1/extract, fora do A3,
+  como lista `{pagina, texto}` com página absoluta. Sem v1.3.
+- **Persistência do prefixo:** não existe campo que guarde o envelope
+  completo (§10.2). O prefixo é gravado em
+  `ExtracaoSugerida.payload_servico['_prefixo']`, acrescentado **depois** da
+  validação do A3 — sem coluna nova e sem sujar o A3, que segue validado.
+- **Reenvio:** o pedido da parte seguinte leva o prefixo em campo próprio
+  `prefixo` (mesma forma), **não** dentro de `paginas` — o serviço não teria
+  como saber onde a parte termina se os dois blocos fossem uma lista só
+  (as páginas do prefixo começam exatamente na página seguinte à da parte).
+- **`modo="parte"`** em todas as partes, exceto a que contém a página 1.
+- **"Próxima parte"** libera quando a anterior foi **extraída** (não revisada
+  nem salva).
+- **P4 sem estender a parte:** prefixo guardado e reenviado como continuação
+  (vem depois do texto da parte).
 - **P5 só o aviso:** orienta a pôr cada marcador no início de uma linha. Sem
   ferramenta de marcação de atos.
 - **P7:** o casamento do ato na reextração não pode depender só do número —
   averbação de transcrição frequentemente não tem número. Usa tipo + número e,
   sem número, tipo + posição; com teste em transcrição.
 - **P9:** hover no "p.N" mostra o trecho com o mesmo mascaramento de hoje.
+- **P11 (novo):** prefixo alterado na reextração marca o último ato da parte
+  vizinha, com aviso que não bloqueia; se já virou lançamento, o aviso fica no
+  lançamento.
 
 ### 10.2 Adendo de contrato — V1 e V6 (campos opcionais, aditivo)
 
@@ -377,32 +405,71 @@ Nada muda para o documento de até 5 páginas nem para quem não manda os campos
 - Request, novos campos opcionais:
   - `modo_parte` (bool, default `false`);
   - `prefixo`: lista de `{pagina, texto}` — o prefixo recebido da parte
-    anterior. É **continuação**: entra depois do texto da parte, porque o ato
-    que ele completa começa nesta parte e termina nas páginas do prefixo.
-- Response: `extracao.prefixo` opcional, mesma forma (lista de
-  `{pagina, texto}`): o texto do topo desta parte antes do primeiro marcador,
-  **não extraído**, a ser guardado e reenviado na parte seguinte.
+    anterior, em campo próprio (não dentro de `paginas`; ver §10.1). É
+    **continuação**: entra **depois** do texto da parte, porque o ato que ele
+    completa começa nesta parte e termina nas páginas do prefixo.
+- Response (envelope, **fora do A3**): `prefixo` opcional, mesma forma (lista
+  de `{pagina, texto}`): o texto do topo desta parte antes do primeiro
+  marcador, **não extraído**. Ausente quando não há texto antes do primeiro
+  marcador ou quando `modo_parte=false`.
 - Em `modo_parte=true`, `acts` traz só atos com início e fim em texto desta
-  parte (mais o prefixo recebido).
-- `meta.pages_used` pode citar páginas do prefixo. O Umbelino aceita páginas do
-  job + páginas do prefixo (hoje só as do job:
-  `ia_ocr/extracao_schema.py:299-301`), e a evidência de campo em página do
+  parte (mais o prefixo recebido). `modo_parte=false` (parte que contém a
+  página 1): extração normal, inclusive a abertura; o prefixo recebido
+  continua valendo como continuação.
+- Correções de texto (`envelope.paginas`): exatamente as páginas da parte. Se
+  vierem também as do prefixo, o Umbelino ignora as extras e continua exigindo
+  todas as da parte (hoje a igualdade é estrita:
+  `ia_ocr/services/extracao.py:55-81` e `:149-152`).
+- `meta.pages_used` pode citar páginas do prefixo. O Umbelino passa a aceitar
+  a união (páginas do job + páginas do prefixo); hoje só aceita as do job
+  (`ia_ocr/extracao_schema.py:299-301`). A evidência de campo em página do
   prefixo é validada contra o texto do prefixo
-  (`ia_ocr/revisao/campos_payload.py:238-248`).
-- A3: nova versão **v1.3** com a propriedade opcional `prefixo` no root (o
-  contrato atual é `additionalProperties: false` e o root só tem
-  `schema_version`, `document`, `acts`, `closure`, `meta` —
-  `ia_ocr/schemas/umbelino-extracao-matricula-v1.2.json`). v1.1/v1.2 continuam
-  aceitos; v1.3 só é necessária quando o serviço devolver `prefixo`
-  (`ia_ocr/extracao_schema.py:104-105`, `:269-291`).
-- Persistência: `ExtracaoSugerida.payload_servico` já guarda o A3 inteiro
-  (`ia_ocr/services/extracao.py:151`, `:185-193`) — o prefixo fica no payload
-  da parte, **sem campo novo**. A parte seguinte lê o prefixo da extração
-  finalizada da parte anterior.
-- Regra de fluxo: "próxima parte" só é liberada quando a parte anterior foi
-  extraída e finalizada — é o que garante que o prefixo exista e que nenhum
-  ato da fronteira fique sem o início. Fora dessa ordem, a tela não extrai o
-  ato da fronteira e diz em qual parte está o início dele.
+  (`ia_ocr/revisao/campos_payload.py:238-248`), que precisa entrar no mapa de
+  textos usado na desnormalização
+  (`ia_ocr/revisao/desnormalizacao.py:29-32`) e no prefill.
+- A3: **não muda** (sem v1.3). Nada de campo novo no schema.
+
+**Persistência do prefixo — confirmação de campo.** Não existe campo que
+guarde o envelope completo: `ExtracaoSugerida` tem `payload` (A3 enriquecido)
+e `payload_servico`, e este último guarda **só** `envelope['extracao']`
+(`ia_ocr/services/extracao.py:151`, `:183-193`), enquanto `envelope['dpi']` vai
+para `OcrJob.dpi` (`:195`) e `envelope['paginas']` vira
+`PaginaOcr.texto_corrigido` (`:178-181`). Portanto:
+- gravar o prefixo em `ExtracaoSugerida.payload_servico['_prefixo']`, **depois**
+  de `validar_payload` (`:152`) e depois de `enriquecer_payload` (`:182-184`),
+  para não entrar no A3 validado nem no `payload` enriquecido;
+- quem lê `payload_servico` usa `.get()` de chaves do A3
+  (`ia_ocr/revisao/dados.py:92`, `ia_ocr/formulario/areas.py:45`,
+  `ia_ocr/formulario/origens.py:124`,
+  `ia_ocr/services/finalizacao.py:33`), então a chave extra não afeta nada;
+  o hash de estado em `dominial/views/documento_digital_views.py:244-262`
+  passa a incluir o prefixo, o que é desejável;
+- a parte seguinte lê o prefixo da extração **vigente** da parte anterior
+  (`extracao_vigente()`), não de uma extração antiga.
+
+**Fluxo das partes.** "Próxima parte" libera quando a da frente foi
+**extraída** (job em `extraido`, `revisado` ou `importado`, com extração
+vigente). A parte que consome o prefixo da parte K é a de intervalo
+`pagina_final == K.pagina_inicial - 1` — determinístico, sem guardar relação.
+
+**P11 — prefixo alterado.** Ao criar uma extração nova para um job que já
+tinha prefixo, comparar o `_prefixo` novo com o da extração anterior; se
+mudou, marcar o **último ato** (maior `posicao`) da extração vigente da parte
+consumidora:
+- ato ainda não salvo: gravar o motivo `prefixo_alterado` em
+  `CampoSugerido.motivos_revisao` das linhas do ato e mostrar o aviso no
+  banner. **Não** setar `requer_revisao`: isso cria pendência
+  `revisao_pendente` bloqueante (`ia_ocr/revisao/pendencias.py:91-93`) e P11 é
+  aviso, não pendência;
+- ato já salvo: acrescentar o aviso em `ImportacaoIA.avisos` do lançamento
+  (mesmo caminho do #332, `ia_ocr/revisao_ato/avisos_registrados.py`), com
+  texto fixo em `TEXTO_CONTROLADO` (nada de texto do OCR);
+- registrar `prefixo_alterado` como `INFORMATIVO` em
+  `ia_ocr/classe_pendencia.py:14-47` — motivo desconhecido falha fechado e
+  bloquearia: `:50-52`;
+- teste obrigatório: reextrair a parte editando a página de fronteira e
+  conferir que o último ato da parte vizinha aparece marcado, que o ato salvo
+  recebe o aviso no lançamento e que nada bloqueia a finalização.
 
 ### 10.3 Casamento do ato na reextração (P7)
 
@@ -449,17 +516,17 @@ plano é a sequência interna do bloco v3 e não reordena nada.
 
 | # | Repo | Escopo | Depende | Esforço |
 |---|---|---|---|---|
-| 0 | Umbelino | este documento (v3 + §9 + §10) | — | feito |
-| 0b | ocr-service | contrato V1 (intervalo, números absolutos) e V6 (`modo_parte` + `prefixo`, A3 v1.3) | — | outro perfil |
+| 0 | Umbelino | este documento (v3 + §9 + §10) | — | em revisão |
+| 0b | ocr-service | contrato V1 (intervalo, números absolutos) e V6 (`modo_parte` + `prefixo` no envelope, A3 intacto) | — | outro perfil |
 | 1 | Umbelino | `OcrJob.pagina_inicial/pagina_final` + validação + migração; sem mudança de comportamento (NULL em tudo) | 0b (só o formato) | 0,5–1 d |
 | 2 | Umbelino | cliente/worker com intervalo, finalização por intervalo, `reprocessar`/`retry` de parte | 1, 0b-V1 | 1,5 d |
 | 3 | Umbelino | criação e navegação de partes (jornada §3, P10, aviso P5) | 2 | 1,5–2 d |
 | 4 | Umbelino | barra lateral entre partes (P6) | 3 | 1–1,5 d |
-| 5 | Umbelino | prefixo (P4): request/response, A3 v1.3 no Umbelino, persistência no payload, reenvio, evidência e `pages_used` do prefixo | 3, 0b-V6 | 1,5–2 d |
-| 6 | Umbelino | casamento na reextração (P7) + teste em transcrição | 3 | 1–1,5 d |
+| 5 | Umbelino | prefixo (P4): request `prefixo`, envelope `prefixo`, `_prefixo` em `payload_servico`, reenvio, evidência e `pages_used` do prefixo, `modo_parte` exceto página 1, trava da próxima parte | 3, 0b-V6 | 1,5–2 d |
+| 6 | Umbelino | reextração: casamento P7 (tipo+número; sem número, tipo+posição) + P11 (prefixo alterado) + testes em transcrição | 3, 5 | 1,5–2 d |
 | 7 | Umbelino | hover no "p.N" (P9) | — | 0,5 d |
 
-Total Umbelino: 7–10 dias, sequencial; 6 e 7 podem correr em paralelo com 4 e
-5 (arquivos diferentes). Cada PR: branch a partir da `develop` atualizada, PR
+Total Umbelino: 8–10,5 dias, sequencial; 7 pode correr em paralelo com 4–6
+(arquivos diferentes). Cada PR: branch a partir da `develop` atualizada, PR
 para `develop`, testes do módulo, limite de 400 linhas por arquivo.
 
