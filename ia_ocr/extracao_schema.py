@@ -16,8 +16,12 @@ arquivo cujo nome não seja o próprio ``const`` (o que também impede a mesma
 versão em dois arquivos).
 
 - ``SCHEMA_VERSION`` é a versão MAIS NOVA (ordenada como versão, não como
-  texto) e é o que vai na requisição (services); ``SCHEMA_PATH`` é o arquivo
-  dela.
+  texto) da RESPOSTA A3; ``SCHEMA_PATH`` é o arquivo dela.
+- ``SCHEMA_VERSION_PEDIDO`` é a versão independente do pedido enviado ao
+  serviço; o pedido pode avançar sem alterar os contratos de resposta.
+- Rollout de ``SCHEMA_VERSION_PEDIDO`` v1.3: implantar o ocr-service com o
+  #126 primeiro e o app depois; app v1.3 contra serviço v1.2 falha com 422,
+  sem fallback automático.
 - ``validar_payload`` escolhe o contrato pelo ``schema_version`` DO PAYLOAD:
   serviço antigo (v1.1) segue funcionando, novo (v1.2) é aceito, e versão
   ausente ou desconhecida é ``schema_versao_desconhecida``. Cada payload vale
@@ -103,6 +107,10 @@ def _mais_nova(contratos):
 CONTRATOS = _carregar_contratos(Path(__file__).parent / 'schemas')
 SCHEMA_VERSION = _mais_nova(CONTRATOS)
 SCHEMA_PATH = CONTRATOS[SCHEMA_VERSION].caminho
+
+# Versão do pedido ao serviço; ``SCHEMA_VERSION`` continua sendo a versão
+# mais nova do A3 vendorizado que o serviço devolve.
+SCHEMA_VERSION_PEDIDO = 'umbelino-extracao-matricula-v1.3'
 
 # Limites anti-lixo de contorno (I-5): uma matrícula real tem dezenas de
 # atos, meia dúzia de partes por ato e campos legíveis. Payload acima disso

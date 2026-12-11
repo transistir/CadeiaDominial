@@ -1,6 +1,11 @@
 """Banner da revisão com DOIS grupos: bloqueios × avisos (#332)."""
 
 from copy import deepcopy
+from types import SimpleNamespace
+
+from django.test import SimpleTestCase
+
+from ia_ocr.revisao_ato.banner import numero_divergente
 
 from .payloads_extracao import payload_registro
 from .test_revisao_formulario_view_base import RevisaoFormularioBase
@@ -19,7 +24,98 @@ def _banner(html):
     return html[inicio:fim]
 
 
+class NumeroDivergenteTest(SimpleTestCase):
+    def test_helper_cobre_valor_chave_e_nulos(self):
+        documento = SimpleNamespace(numero='M237')
+        casos = (
+            (
+                {'meta': {'numero_extraido': {
+                    'raw': ' Nº 14905 ', 'normalized': '14905',
+                }}},
+                {'numero_divergente': {
+                    'cadastro': 'M237', 'extraido': 'Nº 14905',
+                }},
+            ),
+            ({'meta': {}}, {}),
+            ({'meta': {'numero_extraido': {
+                'raw': None, 'normalized': None,
+            }}}, {}),
+        )
+        for payload, esperado in casos:
+            with self.subTest(payload=payload):
+                self.assertEqual(
+                    numero_divergente(SimpleNamespace(payload=payload), documento),
+                    esperado,
+                )
+
+
 class BannerGruposTest(RevisaoFormularioBase):
+    def test_numero_divergente_aparece_no_banner_sem_chave_tecnica(self):
+        self.extracao.payload['meta'] = {
+            'numero_extraido': {'raw': 'Nº 14905', 'normalized': '14905'},
+        }
+        self.extracao.save(update_fields=['payload'])
+
+        resposta = self.client.get(self.url_ato(0))
+        self.assertEqual(
+            resposta.context['revisao_ia']['numero_divergente'],
+            {'cadastro': 'M237', 'extraido': 'Nº 14905'},
+        )
+        html = resposta.content.decode()
+        banner = _banner(html)
+
+        self.assertIn(
+            'O número lido do documento (Nº 14905) difere do número do cadastro (M237).',
+            banner,
+        )
+        self.assertIn(
+            'Vale o número do cadastro; confira o documento.',
+            banner,
+        )
+        self.assertNotIn('/document/', banner)
+        self.assertNotIn('numero_extraido', banner)
+        self.assertNotIn('normalized', banner)
+
+    def test_numero_divergente_faz_fallback_para_normalized(self):
+        for numero in (
+            {'normalized': '14905'},
+            {'raw': None, 'normalized': '14905'},
+        ):
+            with self.subTest(numero=numero):
+                self.extracao.payload['meta'] = {
+                    'numero_extraido': numero,
+                }
+                self.extracao.save(update_fields=['payload'])
+
+                banner = _banner(self.client.get(self.url_ato(0)).content.decode())
+
+                self.assertIn(
+                    'O número lido do documento (14905) difere do número do cadastro (M237).',
+                    banner,
+                )
+                self.assertNotIn('numero_extraido', banner)
+                self.assertNotIn('normalized', banner)
+
+    def test_numero_divergente_nulo_nao_mostra_alerta(self):
+        self.extracao.payload['meta'] = {
+            'numero_extraido': {'raw': None, 'normalized': None},
+        }
+        self.extracao.save(update_fields=['payload'])
+
+        resposta = self.client.get(self.url_ato(0))
+
+        self.assertNotIn('numero_divergente', resposta.context['revisao_ia'])
+        self.assertNotIn('O número lido do documento', _banner(
+            resposta.content.decode(),
+        ))
+
+    def test_sem_numero_divergente_nao_mostra_alerta(self):
+        resposta = self.client.get(self.url_ato(0))
+        self.assertNotIn('numero_divergente', resposta.context['revisao_ia'])
+        banner = _banner(resposta.content.decode())
+
+        self.assertNotIn('O número lido do documento', banner)
+
     def _com_area_em_alqueires(self, *, inicio_sem_data=False):
         payload = self._payload_de_tres_atos()
         payload['acts'] = [deepcopy(payload['acts'][0])]
