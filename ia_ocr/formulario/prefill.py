@@ -57,6 +57,18 @@ CHAVE_PARA_INPUT = {
 
 INPUT_FORMA_DA_AVERBACAO = 'forma_averbacao'
 
+# O fallback do ``raw`` é visível: a tela ativa lê o grupo informativo do
+# banner a partir de ``prefill['pendencias']``, então cada campo que caiu no
+# texto lido sai com a sua própria pendência informativa. Nunca
+# ``revisao_pendente`` aqui: aquela classe é BLOQUEANTE e o grupo bloqueante
+# promete o que o próximo salvar recusaria.
+MOTIVO_TEXTO_DO_RAW = 'texto_sugerido_do_raw'
+TEXTO_TEXTO_DO_RAW = (
+    'valor vem do texto lido no documento; confira antes de salvar'
+)
+ROTULO_DA_DESCRICAO = 'Descrição'
+ROTULO_DO_TITULO = 'Título'
+
 # Vocabulário pinado (#372): o casamento aproximado não é silencioso.
 MOTIVO_FORMA_DO_VOCABULARIO = 'forma_ajustada_vocabulario'
 ROTULO_DA_FORMA = 'Forma'
@@ -112,6 +124,46 @@ def input_do_campo(chave, tipo=None, papel=None):
     return nome.format(papel=papel) if nome is not None else None
 
 
+def _texto_com_raw(linhas, chave, valor):
+    """``(texto_do_input, veio_do_raw)``: canônico do A3 ou sugestão.
+
+    Só para campos de texto (forma/título/descrição). ``valor`` já vem de
+    ``valor_final``/``normalized`` (``ato.forma``/``ato.titulo``/
+    ``ato.descricao``); sem canônico (nulo ou vazio) e sem decisão humana,
+    o ``raw`` (strip) preenche o input para o revisor decidir — a leitura
+    do serviço nunca é descartada em silêncio. É só sugestão de tela: o
+    prefill não grava ``valor_final``, a importação continua lendo só
+    ``_valor_efetivo`` e o chamador acrescenta a pendência informativa que
+    a tela ativa mostra (``MOTIVO_TEXTO_DO_RAW``). Linha descartada — ou já
+    editada para vazio pelo revisor — não volta ao ``raw`` (mesmo guard do
+    fallback da data).
+    """
+    if valor is not None and not (
+        isinstance(valor, str) and not valor.strip()
+    ):
+        return valor, False
+    campo = linhas.get(chave)
+    if (
+        campo is None
+        or campo.status_revisao == 'descartado'
+        or campo.valor_final is not None
+    ):
+        return valor, False
+    raw = campo.raw
+    if isinstance(raw, str) and raw.strip():
+        return raw.strip(), True
+    return valor, False
+
+
+def _pendencia_do_texto_do_raw(rotulo):
+    return {
+        'motivo': MOTIVO_TEXTO_DO_RAW,
+        'rotulo': rotulo,
+        'texto': TEXTO_TEXTO_DO_RAW,
+        'bloqueante': eh_bloqueante(MOTIVO_TEXTO_DO_RAW),
+    }
+
+
 def prefill_do_ato(extracao, indice, documento):
     """O que o formulário de lançamento recebe para o ato ``indice``.
 
@@ -158,6 +210,7 @@ def prefill_do_ato(extracao, indice, documento):
 
     form_data = {}
     evidencias = {}
+    sugestoes_do_raw = []
 
     def colocar(chave_da_linha, valor, chave_da_evidencia=None):
         """Escreve ``valor`` no input da linha e anexa a evidência dela."""
@@ -171,6 +224,13 @@ def prefill_do_ato(extracao, indice, documento):
         )
         if evidencia is not None:
             evidencias[nome] = evidencia
+
+    def colocar_texto(chave_da_linha, valor, rotulo):
+        """Input de texto com o fallback do ``raw`` MARCADO para a tela."""
+        texto, veio_do_raw = _texto_com_raw(linhas, chave_da_linha, valor)
+        colocar(chave_da_linha, texto)
+        if veio_do_raw:
+            sugestoes_do_raw.append(_pendencia_do_texto_do_raw(rotulo))
 
     # Livro/folha do documento: só quando ele ainda não os tem — o
     # formulário trava o que já está definido (#218).
@@ -203,7 +263,7 @@ def prefill_do_ato(extracao, indice, documento):
     if area_em_outra_unidade is None:
         # #396: sempre 4 casas — `74.675` seria lido como ambíguo.
         colocar(f'{chave}/area', area_para_input(ato.area))
-    colocar(f'{chave}/descricao', ato.descricao)
+    colocar_texto(f'{chave}/descricao', ato.descricao, ROTULO_DA_DESCRICAO)
     colocar(f'{chave}/observacoes', ato.observacoes)
     (
         forma_lida, titulo_lido, instrumento, houve_swap, chave_do_instrumento,
@@ -213,8 +273,10 @@ def prefill_do_ato(extracao, indice, documento):
         colocar(f'{chave}/forma', forma, f'{chave}/titulo')
         colocar(f'{chave}/titulo', titulo_lido, f'{chave}/forma')
     else:
-        colocar(f'{chave}/forma', forma)
-        colocar(f'{chave}/titulo', titulo_lido)
+        # Sem canônico, o ``raw`` é só a sugestão do input: swap, vocabulário
+        # e data do instrumento seguem lendo o canônico do A3.
+        colocar_texto(f'{chave}/forma', forma, ROTULO_DA_FORMA)
+        colocar_texto(f'{chave}/titulo', titulo_lido, ROTULO_DO_TITULO)
 
     id_transmissao, nome_transmissao = _cartorio(
         ato.cartorio_transmissao_id, ato.cartorio_transmissao_nome,
@@ -259,6 +321,17 @@ def prefill_do_ato(extracao, indice, documento):
         })
     if pendencia_data is not None:
         pendencias.append(pendencia_data)
+    # Um item por campo que caiu no texto lido, sem repetir a identidade
+    # (motivo, rótulo) que já esteja na lista — o banner deduplica pelo par,
+    # mas a tela não pode receber a mesma sugestão duas vezes.
+    identidades = {
+        (item['motivo'], item.get('rotulo')) for item in pendencias
+    }
+    for sugestao in sugestoes_do_raw:
+        identidade = (sugestao['motivo'], sugestao['rotulo'])
+        if identidade not in identidades:
+            identidades.add(identidade)
+            pendencias.append(sugestao)
 
     return {
         'form_data': form_data,

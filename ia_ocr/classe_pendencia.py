@@ -29,6 +29,11 @@ CLASSE_DO_MOTIVO = {
     'valor_incompativel_destino': BLOQUEANTE,
     'valor_acima_do_limite_destino': BLOQUEANTE,
     # Informativos do ato
+    # No card ``fix/raw-text-sugestao``: o prefill exibiu o ``raw`` porque o
+    # A3 não trouxe canônico. Não é bloqueio (o texto é a única leitura
+    # disponível e o revisor decide na tela); os motivos acima descrevem
+    # outra coisa — nenhum diz "o valor veio do texto lido no documento".
+    'texto_sugerido_do_raw': INFORMATIVO,
     'lido_sem_campo': INFORMATIVO,
     'forma_ajustada_vocabulario': INFORMATIVO,
     'forma_titulo_reinterpretados': INFORMATIVO,
