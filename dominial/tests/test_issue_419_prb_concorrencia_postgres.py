@@ -21,7 +21,8 @@ import threading
 from unittest import skipUnless
 
 from django.contrib.auth.models import User
-from django.db import close_old_connections, connection
+from django.core.exceptions import ValidationError
+from django.db import close_old_connections, connection, transaction
 from django.test import TransactionTestCase
 from django.utils import timezone
 
@@ -236,3 +237,108 @@ class CardOrigemConcorrenciaTest(_ConcorrenciaBase):
                 f'{nome} falhou na corrida: {resultados[nome]}',
             )
         self.assertEqual(self.documentos_400().count(), 1)
+
+
+@skipUnless(
+    connection.vendor == 'postgresql',
+    'Deadlock entre travas advisory só faz sentido no Postgres.',
+)
+class OrigensInvertidasConcorrenciaTest(_ConcorrenciaBase):
+    """Dois lançamentos com origens em ordem invertida → sem deadlock, 1 doc/identidade."""
+
+    def setUp(self):
+        super().setUp()
+        tipo_matricula = DocumentoTipo.objects.get_or_create(tipo='matricula')[0]
+        self.doc_b = Documento.objects.create(
+            imovel=self.imovel_b, tipo=tipo_matricula, numero='M999',
+            data=timezone.localdate(), data_presumida=True,
+            cartorio=self.cartorio,
+        )
+        tipo_inicio = LancamentoTipo.objects.get_or_create(tipo='inicio_matricula')[0]
+        self.lancamento_a = Lancamento.objects.create(
+            documento=self.doc_b, tipo=tipo_inicio, data=timezone.localdate(),
+            origem='', cartorio_origem=self.cartorio, eh_inicio_matricula=True,
+        )
+        self.lancamento_b = Lancamento.objects.create(
+            documento=self.doc_b, tipo=tipo_inicio, data=timezone.localdate(),
+            origem='', cartorio_origem=self.cartorio, eh_inicio_matricula=True,
+        )
+
+    def test_origens_invertidas_terminam_sem_deadlock(self):
+        barreira = threading.Barrier(2)
+        resultados = {}
+
+        def processar(nome, lancamento_id, origem):
+            try:
+                close_old_connections()
+                barreira.wait(timeout=10)
+                lancamento = Lancamento.objects.get(pk=lancamento_id)
+                imovel = Imovel.objects.get(pk=self.imovel_b.pk)
+                with transaction.atomic():
+                    LancamentoOrigemService.processar_origens_automaticas(
+                        lancamento, origem, imovel,
+                        documentos_queryset=Documento.objects.all(),
+                    )
+                resultados[nome] = ('ok',)
+            except Exception as erro:
+                resultados[nome] = ('erro', repr(erro))
+            finally:
+                close_old_connections()
+
+        threads = [
+            threading.Thread(target=processar, args=('a', self.lancamento_a.pk, 'M100; M200')),
+            threading.Thread(target=processar, args=('b', self.lancamento_b.pk, 'M200; M100')),
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=30)
+
+        for nome in ('a', 'b'):
+            self.assertEqual(
+                resultados[nome][0], 'ok',
+                f'{nome} falhou na corrida: {resultados[nome]}',
+            )
+        self.assertEqual(
+            Documento.objects.filter(
+                numero_normalizado__in=['100', '200'], cartorio_id=self.cartorio.id,
+            ).count(),
+            2,
+        )
+
+
+@skipUnless(
+    connection.vendor == 'postgresql',
+    'Ambiguidade com a constraint por-imóvel só se reproduz no Postgres.',
+)
+class AmbiguidadePorImovelTest(_ConcorrenciaBase):
+    """Dois documentos com a mesma identidade (por-imóvel) → erro, nada novo."""
+
+    def test_ambiguidade_real_bloqueia_sem_criar(self):
+        tipo_matricula = DocumentoTipo.objects.get_or_create(tipo='matricula')[0]
+        Documento.objects.create(
+            imovel=self.imovel_a, tipo=tipo_matricula, numero='M400',
+            data=timezone.localdate(), cartorio=self.cartorio,
+            livro='0', folha='0',
+        )
+        Documento.objects.create(
+            imovel=self.imovel_b, tipo=tipo_matricula, numero='M400',
+            data=timezone.localdate(), cartorio=self.cartorio,
+            livro='0', folha='0',
+        )
+        imovel_c = Imovel.objects.create(
+            terra_indigena_id=self.tis1, nome='Imóvel C',
+            proprietario=self.pessoa, matricula='500',
+            tipo_documento_principal='matricula', cartorio=self.cartorio,
+        )
+        antes = Documento.objects.count()
+
+        with self.assertRaisesMessage(
+            ValidationError, 'interrompida para evitar ambiguidade',
+        ):
+            OBTER_OU_CRIAR(
+                imovel_c, 'matricula', 'M400', self.cartorio,
+                user=self.user, adotar_como_matricula_atual=False,
+            )
+
+        self.assertEqual(Documento.objects.count(), antes)

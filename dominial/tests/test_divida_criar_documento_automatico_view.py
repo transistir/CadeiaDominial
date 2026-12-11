@@ -54,7 +54,7 @@ class CriarDocumentoAutomaticoViewTest(IdentidadeDocumentoFixture):
         view conseguir resolver o cartório (mesmo critério de identidade
         completa usado na checagem)."""
         imovel = self.criar_imovel("999", self.cartorio_a, nome="Atual")
-        self.criar_documento(imovel, self.tipo_matricula, "123", self.cartorio_a)
+        documento_existente = self.criar_documento(imovel, self.tipo_matricula, "123", self.cartorio_a)
         documento_atual = self.criar_documento(imovel, self.tipo_matricula, "M999", self.cartorio_a)
         Lancamento.objects.bulk_create([
             Lancamento(
@@ -71,6 +71,7 @@ class CriarDocumentoAutomaticoViewTest(IdentidadeDocumentoFixture):
         self.assertEqual(response.status_code, 200, response.content)
         self.assertTrue(response.json()['success'])
         self.assertIn("reaproveitado", response.json()['message'])
+        self.assertEqual(response.json()['documento_id'], documento_existente.pk)
         self.assertEqual(
             Documento.objects.filter(imovel=imovel, numero_normalizado="123").count(), 1,
             "não deve ter criado um segundo documento para a mesma identidade",

@@ -236,7 +236,7 @@ class BloqueiosTest(Issue419Fixture, TestCase):
         antes = Documento.objects.count()
 
         with mock.patch.object(
-            DocumentoIdentidadeService, 'resolver_por_dados',
+            DocumentoIdentidadeService, 'resolver',
             return_value=self.resultado_ambiguo_falso(),
         ):
             with self.assertRaises(ValidationError) as contexto:

@@ -157,8 +157,8 @@ class CardViewTest(Issue419Fixture, TestCase):
     def _imovel_b_com_cartorio_resolvivel(self):
         imovel_b = self.criar_imovel(self.tis1, '300', nome='Imóvel B')
         doc_b = self.criar_documento_principal(imovel_b, '300')
-        # Lançamento com cartório de origem: resolve o cartório na view.
-        self.criar_lancamento(doc_b)
+        # Origem estruturada M200: resolve o cartório pelo leitor canônico.
+        self.criar_lancamento(doc_b, numero_documento_origem='M200')
         return imovel_b
 
     def test_view_reaproveita_identidade_em_outro_imovel(self):
@@ -182,7 +182,7 @@ class CardViewTest(Issue419Fixture, TestCase):
         imovel_a, _, doc_m200 = self.criar_cadeia_a_com_ancestral_m200()  # TI1
         imovel_b_ti2 = self.criar_imovel(self.tis2, '300', nome='Imóvel B TI2')
         doc_b = self.criar_documento_principal(imovel_b_ti2, '300')
-        self.criar_lancamento(doc_b)
+        self.criar_lancamento(doc_b, numero_documento_origem='M200')
 
         user_ti2 = User.objects.create_user(username='prb-view-ti2', password='senha-419')
         atribuir_tis(user_ti2, self.tis2)

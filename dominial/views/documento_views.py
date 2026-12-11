@@ -5,7 +5,6 @@ from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.http import JsonResponse
-from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST
 from django.db.models import ProtectedError
 from ..models import Documento, DocumentoTipo, Imovel, TIs, Cartorios, Lancamento
@@ -13,7 +12,9 @@ from ..managers import documentos_for_user
 from ..forms import ImovelForm
 from ..services.documento_service import DocumentoService
 from ..services.lancamento_documento_service import LancamentoDocumentoService
+from ..services.lancamento_origem_leitura_service import LancamentoOrigemLeituraService
 from ..services.cache_service import CacheService
+from ..utils.documento_identidade_utils import normalizar_numero_documento
 from ..utils.mensagens_erro import ERRO_INTERNO
 import json
 
@@ -259,48 +260,38 @@ def criar_documento_automatico(request, tis_id, imovel_id, codigo_origem):
         return redirect('cadeia_dominial', tis_id=tis_id, imovel_id=imovel_id)
     
     try:
-        # CORREÇÃO: Determinar cartório baseado na origem do documento
-        # Se é o primeiro documento (matrícula atual) → usar cartório do imóvel
-        # Se não é o primeiro → buscar cartório de origem do lançamento que referenciou esta origem
+        # Determinar o cartório pelo leitor canônico das origens do
+        # lançamento — nunca por ``icontains`` nem por "qualquer lançamento
+        # com cartório de origem" (#419, PR B): a origem estruturada carrega
+        # o cartório da PRÓPRIA origem, que é o único que pode criar o
+        # documento com a identidade correta.
         cartorio_documento = None
-        
-        # Verificar se é o primeiro documento da cadeia dominial (matrícula atual)
+
+        # Primeiro documento da cadeia dominial (matrícula atual) → cartório
+        # do imóvel.
         if codigo_origem == imovel.matricula:
-            # É o primeiro documento da cadeia dominial - usar cartório do imóvel
             cartorio_documento = imovel.cartorio
         else:
-            # Não é o primeiro documento - buscar cartório de origem do lançamento que referenciou esta origem
-            from ..models import Lancamento, LancamentoTipo
-            
-            # Buscar lançamentos que referenciam esta origem
-            lancamentos_com_origem = Lancamento.objects.filter(
+            codigo_canonico = (
+                'M' if tipo_documento == 'matricula' else 'T'
+            ) + normalizar_numero_documento(codigo_origem, tipo_documento)
+
+            lancamentos = Lancamento.objects.filter(
                 documento__imovel=imovel,
-                origem__icontains=codigo_origem
-            ).select_related('cartorio_origem').order_by('id')
-            
-            # Tentar encontrar um lançamento que tenha cartório de origem definido
-            cartorio_encontrado = None
-            for lancamento in lancamentos_com_origem:
-                if lancamento.cartorio_origem:
-                    cartorio_encontrado = lancamento.cartorio_origem
-                    break
-            
-            if cartorio_encontrado:
-                # Usar o cartório de origem encontrado
-                cartorio_documento = cartorio_encontrado
-            else:
-                # Fallback: buscar em qualquer lançamento que tenha cartório de origem
-                lancamento_com_origem = Lancamento.objects.filter(
-                    documento__imovel=imovel,
-                    cartorio_origem__isnull=False
-                ).select_related('cartorio_origem').first()
-                
-                if lancamento_com_origem and lancamento_com_origem.cartorio_origem:
-                    cartorio_documento = lancamento_com_origem.cartorio_origem
-                # Sem lançamento com cartório de origem: não há como saber o
-                # cartório correto, e nunca se deve adivinhar um (mesma regra
-                # de T11/T12/R06). cartorio_documento permanece None e a
-                # criação é recusada abaixo.
+            ).prefetch_related(
+                LancamentoOrigemLeituraService.prefetch_linhas(),
+            ).order_by('id')
+
+            cartorios = {}
+            for lancamento in lancamentos:
+                for origem in LancamentoOrigemLeituraService.obter_origens(lancamento):
+                    if origem.codigo == codigo_canonico and origem.cartorio_id is not None:
+                        cartorios[origem.cartorio_id] = origem.cartorio
+
+            # Exatamente um cartório distinto para a identidade → usa; zero ou
+            # mais de um → recusa (nunca adivinhar).
+            if len(cartorios) == 1:
+                cartorio_documento = next(iter(cartorios.values()))
 
         if not cartorio_documento:
             erro = (
@@ -321,8 +312,14 @@ def criar_documento_automatico(request, tis_id, imovel_id, codigo_origem):
             documento, reaproveitado = LancamentoDocumentoService.obter_ou_criar_documento_card(
                 imovel, tipo_documento, codigo_origem, cartorio_documento, request.user,
             )
-        except (ValidationError, ValueError) as erro:
-            mensagem = '; '.join(erro.messages) if isinstance(erro, ValidationError) else str(erro)
+        except ValidationError as erro:
+            mensagem = '; '.join(erro.messages)
+            if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+                return JsonResponse({'error': mensagem}, status=400)
+            messages.error(request, mensagem)
+            return redirect('cadeia_dominial', tis_id=tis_id, imovel_id=imovel_id)
+        except ValueError:
+            mensagem = 'Número de documento inválido.'
             if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
                 return JsonResponse({'error': mensagem}, status=400)
             messages.error(request, mensagem)

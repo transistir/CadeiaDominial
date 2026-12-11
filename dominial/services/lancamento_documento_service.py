@@ -18,7 +18,7 @@ from ..services.cache_service import CacheService
 from ..services.documento_identidade_service import DocumentoIdentidadeService
 from ..utils.documento_identidade_utils import (
     PREFIXOS_POR_TIPO,
-    normalizar_numero_documento,
+    DocumentoIdentidade,
 )
 from ..utils.identidade_lock import travar_identidade
 
@@ -134,7 +134,11 @@ class LancamentoDocumentoService:
         """
         from ..models import DocumentoTipo
 
-        numero_normalizado = normalizar_numero_documento(numero, tipo)
+        identidade = DocumentoIdentidade(tipo, numero, cartorio.pk)
+        numero_normalizado = identidade.numero_normalizado
+        if numero_normalizado[:1].upper() in ('M', 'T'):
+            raise ValueError('Número de documento inválido.')
+
         numero_documento = f'{PREFIXOS_POR_TIPO[tipo]}{numero_normalizado}'
 
         tipo_obj = DocumentoTipo.objects.get_or_create(tipo=tipo)[0]
@@ -145,11 +149,9 @@ class LancamentoDocumentoService:
         )
 
         with transaction.atomic():
-            with travar_identidade(tipo, numero_normalizado, cartorio.pk):
-                resultado = DocumentoIdentidadeService.resolver_por_dados(
-                    tipo=tipo,
-                    numero=numero_normalizado,
-                    cartorio_id=cartorio.pk,
+            with travar_identidade(tipo, numero_normalizado, identidade.cartorio_id):
+                resultado = DocumentoIdentidadeService.resolver(
+                    identidade,
                     queryset=escopo,
                 )
 
@@ -164,7 +166,7 @@ class LancamentoDocumentoService:
                         return (
                             LancamentoDocumentoService._adotar_documento_existente(
                                 resultado.documento, imovel, user,
-                                tipo, numero_normalizado,
+                                tipo, numero_normalizado, cartorio,
                             ),
                             False,
                         )
@@ -179,7 +181,7 @@ class LancamentoDocumentoService:
                     escopo,
                     tipo=tipo,
                     numero_normalizado=numero_normalizado,
-                    cartorio_id=cartorio.pk,
+                    cartorio_id=identidade.cartorio_id,
                 ):
                     raise ValidationError(ERRO_IDENTIDADE_EM_OUTRO_ESCOPO)
 
@@ -193,10 +195,8 @@ class LancamentoDocumentoService:
                             True,
                         )
                 except IntegrityError:
-                    resultado = DocumentoIdentidadeService.resolver_por_dados(
-                        tipo=tipo,
-                        numero=numero_normalizado,
-                        cartorio_id=cartorio.pk,
+                    resultado = DocumentoIdentidadeService.resolver(
+                        identidade,
                         queryset=escopo,
                     )
                     if resultado.status == 'encontrado':
@@ -204,7 +204,7 @@ class LancamentoDocumentoService:
                             return (
                                 LancamentoDocumentoService._adotar_documento_existente(
                                     resultado.documento, imovel, user,
-                                    tipo, numero_normalizado,
+                                    tipo, numero_normalizado, cartorio,
                                 ),
                                 False,
                             )
@@ -213,7 +213,7 @@ class LancamentoDocumentoService:
                         escopo,
                         tipo=tipo,
                         numero_normalizado=numero_normalizado,
-                        cartorio_id=cartorio.pk,
+                        cartorio_id=identidade.cartorio_id,
                     ):
                         raise ValidationError(ERRO_IDENTIDADE_EM_OUTRO_ESCOPO)
                     raise ValidationError(
@@ -284,6 +284,12 @@ class LancamentoDocumentoService:
         do documento; ``dados_criacao`` (opcional) sobrescreve campos extras
         (ex.: livro/folha/origem/observacoes) usados pelo card e pela origem.
         """
+        invalidos = set(dados_criacao or {}) - {
+            'livro', 'folha', 'origem', 'observacoes', 'data',
+            'data_presumida', 'classificacao_fim_cadeia', 'sigla_patrimonio_publico',
+        }
+        if invalidos:
+            raise ValueError(f'Campo(s) inválido(s) em dados_criacao: {", ".join(sorted(invalidos))}.')
         campos = {
             'imovel': imovel,
             'tipo': tipo_obj,
@@ -304,7 +310,7 @@ class LancamentoDocumentoService:
         return Documento.objects.create(**campos)
 
     @staticmethod
-    def _adotar_documento_existente(documento, imovel, user, tipo, numero_normalizado):
+    def _adotar_documento_existente(documento, imovel, user, tipo, numero_normalizado, cartorio):
         """Revalida sob trava e adota (ou recusa) o documento encontrado (#419)."""
         # Lock da linha + revalidação: sob a trava advisory nenhuma outra
         # transação de identidade pode ter mudado este documento, mas o
@@ -317,7 +323,7 @@ class LancamentoDocumentoService:
         if (
             documento.tipo.tipo != tipo
             or documento.numero_normalizado != numero_normalizado
-            or documento.cartorio_id != imovel.cartorio_id
+            or documento.cartorio_id != cartorio.pk
         ):
             raise ValidationError(
                 'A identidade do documento mudou durante a operação; '

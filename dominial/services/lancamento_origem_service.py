@@ -10,7 +10,7 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
-from ..utils.identidade_lock import numero_normalizado_para_trava, travar_identidade
+from ..utils.identidade_lock import travar_identidade, travar_identidades
 from ..utils.hierarquia_utils import (
     origem_estruturada_para_documento,
     processar_origens_para_documentos,
@@ -25,6 +25,7 @@ from ..services.cache_service import CacheService
 from ..services.documento_identidade_service import DocumentoIdentidadeService
 from ..utils.documento_identidade_utils import (
     DocumentoIdentidade,
+    identidades_de_origens,
     normalizar_numero_documento,
 )
 
@@ -567,25 +568,24 @@ class LancamentoOrigemService:
 
         documentos_criados = []
         falhas = 0
-        for origem_info in origens_processadas:
-            try:
-                with transaction.atomic():
-                    documento_criado = LancamentoOrigemService._criar_documento_automatico(
-                        imovel, lancamento, origem_info, dados_origem['cartorio'],
-                        documentos_queryset=documentos_queryset,
-                    )
-            except OrigemRestritaError:
-                restritas.append(indice_unico)
-                continue
-            except Exception:
-                LancamentoOrigemService._registrar_falha_origem(lancamento, origem_info)
-                falhas += 1
-                continue
-            if documento_criado:
-                documentos_criados.append(documento_criado)
-                LancamentoOrigemService._registrar_documento_criado(
-                    lancamento, documento_criado
-                )
+        identidades = identidades_de_origens(
+            origens_processadas, dados_origem['cartorio'],
+        )
+        with transaction.atomic():
+            with travar_identidades(identidades):
+                for origem_info in origens_processadas:
+                    try:
+                        documento_criado = LancamentoOrigemService._criar_documento_automatico(imovel, lancamento, origem_info, dados_origem['cartorio'], documentos_queryset=documentos_queryset)
+                    except OrigemRestritaError:
+                        restritas.append(indice_unico)
+                        continue
+                    except Exception:
+                        LancamentoOrigemService._registrar_falha_origem(lancamento, origem_info)
+                        falhas += 1
+                        continue
+                    if documento_criado:
+                        documentos_criados.append(documento_criado)
+                        LancamentoOrigemService._registrar_documento_criado(lancamento, documento_criado)
 
         return LancamentoOrigemService._montar_mensagem_origens(
             len(origens_processadas), len(documentos_criados), falhas,
@@ -752,7 +752,8 @@ class LancamentoOrigemService:
         falhas = 0
         restritas = []
 
-        # Para cada origem individual, criar documento com cartório específico
+        # 1ª passada: resolve cartório+origens; 2ª trava em ordem canônica (#419).
+        itens = []
         for indice_origem, origem_individual in origens_normais:
             # Buscar cartório e metadados específicos desta origem.
             dados_origem = LancamentoOrigemService._buscar_dados_origem(
@@ -818,35 +819,29 @@ class LancamentoOrigemService:
                 falhas += 1
                 continue
 
-            for origem_info in origens_processadas:
-                identificadas += 1
-                try:
-                    with transaction.atomic():
-                        documento_criado = (
-                            LancamentoOrigemService._criar_documento_automatico_com_cartorio(
-                                imovel,
-                                lancamento,
-                                origem_info,
-                                cartorio,
-                                livro_origem_informado=dados_origem['livro'],
-                                folha_origem_informada=dados_origem['folha'],
-                                documentos_queryset=documentos_queryset,
-                            )
-                        )
-                except OrigemRestritaError:
-                    restritas.append(indice_origem)
-                    continue
-                except Exception:
-                    LancamentoOrigemService._registrar_falha_origem(
-                        lancamento, origem_info
-                    )
-                    falhas += 1
-                    continue
-                if documento_criado:
-                    documentos_criados.append(documento_criado)
-                    LancamentoOrigemService._registrar_documento_criado(
-                        lancamento, documento_criado
-                    )
+            itens.append((indice_origem, cartorio, dados_origem, origens_processadas))
+
+        identidades = []
+        for _indice_origem, cartorio, _dados_origem, origens_processadas in itens:
+            identidades.extend(identidades_de_origens(origens_processadas, cartorio))
+
+        with transaction.atomic():
+            with travar_identidades(identidades):
+                for indice_origem, cartorio, dados_origem, origens_processadas in itens:
+                    for origem_info in origens_processadas:
+                        identificadas += 1
+                        try:
+                            documento_criado = LancamentoOrigemService._criar_documento_automatico_com_cartorio(imovel, lancamento, origem_info, cartorio, livro_origem_informado=dados_origem['livro'], folha_origem_informada=dados_origem['folha'], documentos_queryset=documentos_queryset)
+                        except OrigemRestritaError:
+                            restritas.append(indice_origem)
+                            continue
+                        except Exception:
+                            LancamentoOrigemService._registrar_falha_origem(lancamento, origem_info)
+                            falhas += 1
+                            continue
+                        if documento_criado:
+                            documentos_criados.append(documento_criado)
+                            LancamentoOrigemService._registrar_documento_criado(lancamento, documento_criado)
 
         if not identificadas:
             return None
@@ -1420,9 +1415,14 @@ class LancamentoOrigemService:
     ):
         """Núcleo comum: resolve pela identidade completa e cria se não existir (sob trava)."""
         tipo_doc = DocumentoTipo.objects.get(tipo=origem_info['tipo'])
-        numero_normalizado = numero_normalizado_para_trava(origem_info['tipo'], origem_info['numero'])
+        # Identidade antes de travar: prefixo contraditório (matricula+T888)
+        # falha fechado em vez de travar cru e gravar identidade errada (#419).
+        try:
+            identidade = DocumentoIdentidade(origem_info['tipo'], origem_info['numero'], cartorio_origem.pk)
+        except (TypeError, ValueError):
+            raise OrigemRestritaError()
         with transaction.atomic():
-            with travar_identidade(origem_info['tipo'], numero_normalizado, cartorio_origem.pk):
+            with travar_identidade(identidade.tipo, identidade.numero_normalizado, identidade.cartorio_id):
                 documento_origem = LancamentoOrigemService._resolver_documento_estrito(
                     origem_info['tipo'], origem_info['numero'], cartorio_origem,
                     documentos_queryset=documentos_queryset,

@@ -19,24 +19,9 @@ GARANTIA PARCIAL (#419): o PR B estende a trava ao card da cadeia
 """
 
 import hashlib
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 
 from django.db import connection
-
-from .documento_identidade_utils import normalizar_numero_documento
-
-
-def numero_normalizado_para_trava(tipo, numero):
-    """Número normalizado para a chave da trava; cru se a normalização falhar.
-
-    Números inválidos (vazio, prefixo contraditório ou só prefixo) não têm
-    identidade a serializar — o fluxo já os trata como "não existe" — e o
-    fallback mantém a chave estável para o mesmo chamador.
-    """
-    try:
-        return normalizar_numero_documento(numero, tipo)
-    except (TypeError, ValueError):
-        return numero
 
 
 @contextmanager
@@ -60,3 +45,36 @@ def travar_identidade(tipo, numero_normalizado, cartorio_id):
     with connection.cursor() as cursor:
         cursor.execute('SELECT pg_advisory_xact_lock(%s)', [chave])
     yield
+
+
+@contextmanager
+def travar_identidades(identidades):
+    """Adquire as travas de várias identidades em ordem canônica.
+
+    Ordena por ``(tipo, numero_normalizado, cartorio_id)`` para que dois
+    chamadores concorrentes com conjuntos de origens em ordens opostas
+    adquiram as travas na MESMA ordem — eliminando o deadlock entre
+    lançamentos cujas origens se invertem (ex.: ``A;B`` vs ``B;A``, #419).
+
+    Fora do Postgres é no-op (cada ``travar_identidade`` já o é). As travas
+    internas dos chamadores são reentrantes: readquirir a mesma identidade
+    dentro da mesma transação não bloqueia.
+    """
+    ordenadas = sorted(
+        identidades,
+        key=lambda identidade: (
+            identidade.tipo,
+            identidade.numero_normalizado,
+            identidade.cartorio_id,
+        ),
+    )
+    with ExitStack() as stack:
+        for identidade in ordenadas:
+            stack.enter_context(
+                travar_identidade(
+                    identidade.tipo,
+                    identidade.numero_normalizado,
+                    identidade.cartorio_id,
+                )
+            )
+        yield
