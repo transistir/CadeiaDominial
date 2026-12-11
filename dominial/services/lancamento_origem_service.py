@@ -7,9 +7,10 @@ import uuid
 from collections import defaultdict
 
 from django.core.exceptions import ValidationError
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 
+from ..utils.identidade_lock import numero_normalizado_para_trava, travar_identidade
 from ..utils.hierarquia_utils import (
     origem_estruturada_para_documento,
     processar_origens_para_documentos,
@@ -1417,59 +1418,58 @@ class LancamentoOrigemService:
         *,
         documentos_queryset,
     ):
-        """Núcleo comum: resolve pela identidade completa e cria se não existir."""
-        # Obter tipo de documento
+        """Núcleo comum: resolve pela identidade completa e cria se não existir (sob trava)."""
         tipo_doc = DocumentoTipo.objects.get(tipo=origem_info['tipo'])
-
-        # Buscar o documento de origem pela identidade completa (tipo,
-        # número normalizado e cartório) - nunca por número isolado
-        documento_origem = LancamentoOrigemService._resolver_documento_estrito(
-            origem_info['tipo'], origem_info['numero'], cartorio_origem,
-            documentos_queryset=documentos_queryset,
-        )
-
-        # D1 (#132): se não resolveu no escopo mas existe em outra TI, aborta
-        # a criação sem IntegrityError — a LancamentoOrigem já foi gravada.
-        if documento_origem is None and LancamentoOrigemService._origem_restrita(
-            origem_info['tipo'], origem_info['numero'], cartorio_origem, documentos_queryset,
-        ):
-            raise OrigemRestritaError()
-
-        livro_origem, folha_origem = (
-            LancamentoOrigemService._obter_livro_folha_origem(
-                lancamento,
-                documento_origem=documento_origem,
-                livro_origem_informado=livro_origem_informado,
-                folha_origem_informada=folha_origem_informada,
-            )
-        )
-
-        if documento_origem:
-            # Documento já existe com esta identidade - reutilizar, nunca
-            # tratar um homônimo de outro cartório como edição dele
-            return None
-
-        # Criar documento com o cartório da origem
-        dados_documento = {
-            'imovel': imovel,
-            'tipo': tipo_doc,
-            'numero': origem_info['numero'],
-            'data': timezone.localdate(),
-            'data_presumida': True,
-            'cartorio': cartorio_origem,  # CARTÓRIO DA ORIGEM
-            'livro': livro_origem if livro_origem else '0',  # LIVRO HERDADO DA ORIGEM
-            'folha': folha_origem if folha_origem else '0',  # FOLHA HERDADA DA ORIGEM
-            'origem': f'Criado automaticamente a partir de origem: {origem_info["numero"]}',
-            'observacoes': f'Documento criado automaticamente ao identificar origem "{origem_info["numero"]}" no lançamento {lancamento.numero_lancamento}. {rotulo_cartorio}: {cartorio_origem.nome}. Livro: {livro_origem or "não informado"}, Folha: {folha_origem or "não informada"}'
-        }
-
-        # Criar documento usando CRIService com CRI da origem
-        documento_criado = CRIService.criar_documento_com_cri(
-            imovel, dados_documento, cri_origem=cartorio_origem
-        )
-
-        # Invalidar cache do imóvel
-        CacheService.invalidate_documentos_imovel(imovel.id)
-        CacheService.invalidate_tronco_principal(imovel.id)
-
-        return documento_criado
+        numero_normalizado = numero_normalizado_para_trava(origem_info['tipo'], origem_info['numero'])
+        with transaction.atomic():
+            with travar_identidade(origem_info['tipo'], numero_normalizado, cartorio_origem.pk):
+                documento_origem = LancamentoOrigemService._resolver_documento_estrito(
+                    origem_info['tipo'], origem_info['numero'], cartorio_origem,
+                    documentos_queryset=documentos_queryset,
+                )
+                # D1 (#132): origem fora do escopo aborta antes de criar.
+                if documento_origem is None and LancamentoOrigemService._origem_restrita(
+                    origem_info['tipo'], origem_info['numero'], cartorio_origem, documentos_queryset,
+                ):
+                    raise OrigemRestritaError()
+                livro_origem, folha_origem = LancamentoOrigemService._obter_livro_folha_origem(
+                    lancamento,
+                    documento_origem=documento_origem,
+                    livro_origem_informado=livro_origem_informado,
+                    folha_origem_informada=folha_origem_informada,
+                )
+                if documento_origem:
+                    return None
+                dados_documento = {
+                    'imovel': imovel,
+                    'tipo': tipo_doc,
+                    'numero': origem_info['numero'],
+                    'data': timezone.localdate(),
+                    'data_presumida': True,
+                    'cartorio': cartorio_origem,
+                    'livro': livro_origem if livro_origem else '0',
+                    'folha': folha_origem if folha_origem else '0',
+                    'origem': f'Criado automaticamente a partir de origem: {origem_info["numero"]}',
+                    'observacoes': f'Documento criado automaticamente ao identificar origem "{origem_info["numero"]}" no lançamento {lancamento.numero_lancamento}. {rotulo_cartorio}: {cartorio_origem.nome}. Livro: {livro_origem or "não informado"}, Folha: {folha_origem or "não informada"}'
+                }
+                try:
+                    with transaction.atomic():
+                        documento_criado = CRIService.criar_documento_com_cri(
+                            imovel, dados_documento, cri_origem=cartorio_origem
+                        )
+                except IntegrityError:
+                    documento_origem = LancamentoOrigemService._resolver_documento_estrito(
+                        origem_info['tipo'], origem_info['numero'], cartorio_origem,
+                        documentos_queryset=documentos_queryset,
+                    )
+                    if documento_origem is not None:
+                        return None
+                    if LancamentoOrigemService._origem_restrita(
+                        origem_info['tipo'], origem_info['numero'], cartorio_origem,
+                        documentos_queryset,
+                    ):
+                        raise OrigemRestritaError()
+                    raise
+                CacheService.invalidate_documentos_imovel(imovel.id)
+                CacheService.invalidate_tronco_principal(imovel.id)
+                return documento_criado

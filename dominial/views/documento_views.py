@@ -3,6 +3,7 @@ import re
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
+from django.core.exceptions import ValidationError
 from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST
@@ -11,6 +12,7 @@ from ..models import Documento, DocumentoTipo, Imovel, TIs, Cartorios, Lancament
 from ..managers import documentos_for_user
 from ..forms import ImovelForm
 from ..services.documento_service import DocumentoService
+from ..services.lancamento_documento_service import LancamentoDocumentoService
 from ..services.cache_service import CacheService
 from ..utils.mensagens_erro import ERRO_INTERNO
 import json
@@ -257,15 +259,6 @@ def criar_documento_automatico(request, tis_id, imovel_id, codigo_origem):
         return redirect('cadeia_dominial', tis_id=tis_id, imovel_id=imovel_id)
     
     try:
-        # Obter o tipo de documento
-        tipo_doc = DocumentoTipo.objects.get(tipo=tipo_documento)
-
-        from ..utils.documento_identidade_utils import normalizar_numero_documento
-        try:
-            numero_normalizado = normalizar_numero_documento(codigo_origem, tipo_documento)
-        except (TypeError, ValueError):
-            numero_normalizado = None
-
         # CORREÇÃO: Determinar cartório baseado na origem do documento
         # Se é o primeiro documento (matrícula atual) → usar cartório do imóvel
         # Se não é o primeiro → buscar cartório de origem do lançamento que referenciou esta origem
@@ -320,53 +313,35 @@ def criar_documento_automatico(request, tis_id, imovel_id, codigo_origem):
             messages.error(request, erro)
             return redirect('cadeia_dominial', tis_id=tis_id, imovel_id=imovel_id)
 
-        # Verificar se já existe um documento com essa identidade completa
-        # (tipo + número normalizado + cartório) — precisa incluir o
-        # cartório resolvido acima: um homônimo em outro cartório do mesmo
-        # imóvel é um documento diferente, não um "já existe" (mesma regra
-        # de identidade canônica usada em todo o restante desta correção).
-        if numero_normalizado and Documento.objects.filter(
-            imovel=imovel,
-            tipo=tipo_doc,
-            numero_normalizado=numero_normalizado,
-            cartorio=cartorio_documento,
-        ).exists():
+        # Reaproveita ou cria pela identidade registral GLOBAL (#419, PR B):
+        # o primitivo resolve (tipo + número normalizado + cartório) sob a
+        # trava de identidade e reaproveita sem duplicar e sem mover
+        # ``Documento.imovel`` quando a identidade já existe no escopo.
+        try:
+            documento, reaproveitado = LancamentoDocumentoService.obter_ou_criar_documento_card(
+                imovel, tipo_documento, codigo_origem, cartorio_documento, request.user,
+            )
+        except (ValidationError, ValueError) as erro:
+            mensagem = '; '.join(erro.messages) if isinstance(erro, ValidationError) else str(erro)
             if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-                return JsonResponse({'error': f'Documento "{codigo_origem}" já existe.'}, status=400)
-            messages.warning(request, f'Documento "{codigo_origem}" já existe.')
+                return JsonResponse({'error': mensagem}, status=400)
+            messages.error(request, mensagem)
             return redirect('cadeia_dominial', tis_id=tis_id, imovel_id=imovel_id)
 
-        # Criar o documento
-        documento = Documento.objects.create(
-            imovel=imovel,
-            tipo=tipo_doc,
-            numero=codigo_origem,
-            data=timezone.localdate(),
-            data_presumida=True,
-            cartorio=cartorio_documento,
-            livro='1',  # Livro padrão
-            folha='1',  # Folha padrão
-            origem=f'Criado automaticamente a partir de origem: {codigo_origem}',
-            observacoes=f'Documento criado automaticamente ao clicar no card de origem "{codigo_origem}". Cartório determinado baseado na posição na cadeia dominial: {"primeiro documento (matrícula atual)" if codigo_origem == imovel.matricula else "documento subsequente (origem do início da matrícula)"}.'
+        mensagem = (
+            f'Documento "{codigo_origem}" já existia e foi reaproveitado.' if reaproveitado
+            else f'Documento "{codigo_origem}" criado com sucesso!'
         )
-        
         if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
             return JsonResponse({
                 'success': True,
-                'message': f'Documento "{codigo_origem}" criado com sucesso!',
-                'documento_id': documento.id
+                'reaproveitado': reaproveitado,
+                'message': mensagem,
+                'documento_id': documento.id,
             })
-        
-        messages.success(request, f'Documento "{codigo_origem}" criado com sucesso!')
-        
-        # Redirecionar para a visualização detalhada do novo documento
+        (messages.info if reaproveitado else messages.success)(request, mensagem)
         return redirect('documento_detalhado', tis_id=tis_id, imovel_id=imovel_id, documento_id=documento.id)
-        
-    except DocumentoTipo.DoesNotExist:
-        if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-            return JsonResponse({'error': f'Tipo de documento "{tipo_documento}" não encontrado.'}, status=400)
-        messages.error(request, f'Tipo de documento "{tipo_documento}" não encontrado.')
-        return redirect('cadeia_dominial', tis_id=tis_id, imovel_id=imovel_id)
+
     except Exception:
         logger.exception('Erro ao criar documento imovel=%s', imovel_id)
         if request.headers.get('X-Requested-With') == 'XMLHttpRequest':

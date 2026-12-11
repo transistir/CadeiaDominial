@@ -13,17 +13,30 @@ bancos (SQLite etc.) é um no-op — a serialização local vem do próprio
 DEVE ser usado dentro de ``transaction.atomic()`` (``pg_advisory_xact_lock``
 é uma trava de transação; fora de transação ela se solta imediatamente).
 
-GARANTIA PARCIAL (#419): hoje só
-``LancamentoDocumentoService.criar_documento_matricula_automatico`` usa a
-trava — os demais caminhos de criação/resolução de documento com identidade
-registral são do PR B e a constraint global de identidade é do PR D. Até
-esses existirem, a serialização aqui não cobre todas as corridas do banco.
+GARANTIA PARCIAL (#419): o PR B estende a trava ao card da cadeia
+(``obter_ou_criar_documento``) e ao fluxo de origem do lançamento
+(``_criar_documento_origem``). A constraint global de identidade é do PR D.
 """
 
 import hashlib
 from contextlib import contextmanager
 
 from django.db import connection
+
+from .documento_identidade_utils import normalizar_numero_documento
+
+
+def numero_normalizado_para_trava(tipo, numero):
+    """Número normalizado para a chave da trava; cru se a normalização falhar.
+
+    Números inválidos (vazio, prefixo contraditório ou só prefixo) não têm
+    identidade a serializar — o fluxo já os trata como "não existe" — e o
+    fallback mantém a chave estável para o mesmo chamador.
+    """
+    try:
+        return normalizar_numero_documento(numero, tipo)
+    except (TypeError, ValueError):
+        return numero
 
 
 @contextmanager
