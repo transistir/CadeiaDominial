@@ -13,6 +13,11 @@
         Os valores abaixo foram lidos do documento e <strong>nada é gravado até você salvar este ato</strong>.
         Confira cada campo; o selo “p. N” ao lado do campo mostra de onde o valor foi lido.
     </p>
+    {% if revisao_ia.numero_divergente %}
+    <p class="alert alert-warning ia-revisao-numero-divergente" role="alert">
+        O número lido do documento ({{ revisao_ia.numero_divergente.extraido }}) difere do número do cadastro ({{ revisao_ia.numero_divergente.cadastro }}). Vale o número do cadastro; confira o documento.
+    </p>
+    {% endif %}
     <p>
         <a href="{{ revisao_ia.url_texto }}" target="_blank" rel="noopener">Abrir o texto lido do documento</a>
         · <a href="{{ revisao_ia.url_documento }}">Voltar ao documento</a>

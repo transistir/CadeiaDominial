@@ -64,7 +64,7 @@ from .bloqueios import (
     bloqueios_do_post_itens,
     bloqueios_do_prefill,
 )
-from .banner import avisos_do_formulario, grupos_do_banner
+from .banner import avisos_do_formulario, grupos_do_banner, numero_divergente
 from .salvar import (
     MENSAGEM_ATO_FORA_DA_REVISAO,
     MENSAGEM_JOB_FORA_DE_REVISAO,
@@ -88,6 +88,7 @@ __all__ = [
     'MENSAGEM_INICIO_SEM_ORIGEM',
     'MENSAGEM_JOB_FORA_DE_REVISAO',
     'MOTIVO_TRANSICAO',
+    'numero_divergente',
     'Resultado',
     '_PREFIXO_DA_ABA',
     '_pessoas_do_post',

@@ -27,6 +27,30 @@ MOTIVO_AREA_DESCARTADA = 'area_descartada'
 MOTIVO_REQUER_TRANSMISSAO = 'requer_transmissao'
 
 
+def numero_divergente(extracao, documento):
+    """Fragmento do banner para o número extraído, se houver valor efetivo."""
+    payload = extracao.payload or {}
+    meta = payload.get('meta') or {}
+    numero = meta.get('numero_extraido') if isinstance(meta, dict) else None
+    if not isinstance(numero, dict):
+        return {}
+    raw = numero.get('raw')
+    normalized = numero.get('normalized')
+    if isinstance(raw, str):
+        raw = raw.strip()
+    if isinstance(normalized, str):
+        normalized = normalized.strip()
+    extraido = raw or normalized
+    if extraido in (None, ''):
+        return {}
+    return {
+        'numero_divergente': {
+            'cadastro': documento.numero,
+            'extraido': extraido,
+        },
+    }
+
+
 def avisos_do_formulario(prefill, extracao, indice, post=None):
     """Informativos do ato sem a pendência de área (tratada à parte).
 

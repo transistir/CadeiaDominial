@@ -18,7 +18,7 @@ from .. import estados, services
 from ..estados import TransicaoConcorrente
 from ..extracao_backends import ExtracaoBackendError, ResultadoExtracao
 from ..extracao_schema import (
-    SCHEMA_VERSION, PayloadExtracaoInvalido, validar_payload,
+    SCHEMA_VERSION_PEDIDO, PayloadExtracaoInvalido, validar_payload,
 )
 from ..models import (
     CampoSugerido, ExtracaoSugerida, OcrJob, PaginaOcr, PendenciaLimpezaArquivo,
@@ -81,6 +81,11 @@ def _textos_corrigidos_extracao(envelope, numeros_paginas):
     return textos
 
 
+def _valor_nao_vazio(valor):
+    """Considera strings só depois de remover espaços; nulo é vazio."""
+    return bool(valor.strip()) if isinstance(valor, str) else valor is not None
+
+
 def solicitar_extracao(
     job, usuario, extracao_id=None, somente_se_inexistente=False,
 ) -> ExtracaoSugerida:
@@ -121,13 +126,14 @@ def solicitar_extracao(
             if any(pagina.confirmado_em is None for pagina in paginas):
                 raise ExtracaoRecusada('texto_nao_confirmado')
             documento = travado.documento_digital.documento
+            numero_documento = documento.numero.strip()
             contexto = {
                 'cartorio': documento.cartorio.nome,
                 'municipio': documento.cartorio.cidade,
                 'dpi': travado.dpi or 200,
             }
             requisicao = {
-                'schema_version': SCHEMA_VERSION,
+                'schema_version': SCHEMA_VERSION_PEDIDO,
                 'job_id': str(travado.job_id),
                 'tipo_documento': documento.tipo.tipo,
                 'paginas': [
@@ -136,6 +142,8 @@ def solicitar_extracao(
                 ],
                 'contexto': contexto,
             }
+            if numero_documento:
+                requisicao['numero_documento'] = numero_documento
             travado.extracao_reserva = reserva
             travado.extracao_reservada_ate = timezone.now() + timedelta(
                 seconds=settings.EXTRACAO_HTTP_TIMEOUT_SECONDS + 30,
@@ -150,6 +158,10 @@ def solicitar_extracao(
         textos_corrigidos = _textos_corrigidos_extracao(envelope, numeros_paginas)
         payload_servico = envelope['extracao']
         validar_payload(payload_servico, travado.job_id, numeros_paginas)
+        meta = envelope.get('meta', {})
+        numero_extraido = (
+            meta.get('numero_extraido') if isinstance(meta, dict) else None
+        )
 
         # F3: respostas tardias não podem sobrescrever outra reserva/versão.
         with transaction.atomic():
@@ -182,6 +194,13 @@ def solicitar_extracao(
             payload = enriquecer_payload(
                 payload_servico, services.IndicePessoas(), IndiceCartorios(),
             )
+            if isinstance(numero_extraido, dict) and any(
+                _valor_nao_vazio(numero_extraido.get(chave))
+                for chave in ('raw', 'normalized')
+            ):
+                payload.setdefault('meta', {})['numero_extraido'] = dict(
+                    numero_extraido,
+                )
             extracao = ExtracaoSugerida.objects.create(
                 ocr_job=travado,
                 payload_servico=payload_servico,

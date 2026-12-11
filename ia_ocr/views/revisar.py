@@ -395,4 +395,5 @@ def _mostrar_ato(request, tis, imovel, documento, job, extracao, kwargs_job,
             'url_documento': _url_documento(tis, imovel, documento),
         },
     })
+    context['revisao_ia'].update(revisao_ato.numero_divergente(extracao, documento))
     return views.render(request, 'dominial/lancamento_form.html', context)

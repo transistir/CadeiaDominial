@@ -27,6 +27,7 @@ from .payloads_extracao import (
 # responde e o que o app pede são contratos, não detalhe de implementação.
 V1_1 = 'umbelino-extracao-matricula-v1.1'
 V1_2 = 'umbelino-extracao-matricula-v1.2'
+V1_3 = 'umbelino-extracao-matricula-v1.3'
 
 
 class SolicitarExtracaoTestParte1:
@@ -150,8 +151,9 @@ class SolicitarExtracaoTestParte1:
         services.solicitar_extracao(self.job, self.usuario)
 
         self.extrair.assert_called_once_with({
-            'schema_version': SCHEMA_VERSION,
+            'schema_version': V1_3,
             'job_id': str(self.job.job_id),
+            'numero_documento': documento.numero,
             'tipo_documento': 'transcricao',
             'paginas': [
                 {'pagina': p.numero_pagina, 'texto': p.texto_exibido}

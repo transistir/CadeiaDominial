@@ -6,8 +6,6 @@ Classe simples, sem ``TestCase``; quem coleta é a fachada em
 
 """Orquestração da extração com backend falso, sem rede ou documentos reais."""
 
-
-
 from ia_ocr import estados, services
 from ia_ocr.extracao_backends import ExtracaoBackendError, ResultadoExtracao
 from ia_ocr.models import ExtracaoSugerida, OcrJob
@@ -20,10 +18,7 @@ from .payloads_extracao import (
 # responde e o que o app pede são contratos, não detalhe de implementação.
 V1_1 = 'umbelino-extracao-matricula-v1.1'
 V1_2 = 'umbelino-extracao-matricula-v1.2'
-
-
-V1_1 = 'umbelino-extracao-matricula-v1.1'
-V1_2 = 'umbelino-extracao-matricula-v1.2'
+V1_3 = 'umbelino-extracao-matricula-v1.3'
 
 
 class SolicitarExtracaoTestParte2:
@@ -73,14 +68,52 @@ class SolicitarExtracaoTestParte2:
         self.assertEqual(contexto.exception.caminho, '$.meta.job_id')
         self.assertSemPersistencia()
 
-    def test_requisicao_sai_com_o_schema_version_v1_2(self):
-        """A requisição pede o contrato mais novo (literal pinado: o serviço
-        já responde v1.2 e a versão pedida não pode voltar a v1.1)."""
+    def test_requisicao_sai_com_o_schema_version_v1_3(self):
+        """A requisição v1.3 é separada da resposta A3 v1.2."""
         services.solicitar_extracao(self.job, self.usuario)
 
         requisicao = self.extrair.call_args.args[0]
-        self.assertEqual(requisicao['schema_version'], V1_2)
+        self.assertEqual(requisicao['schema_version'], V1_3)
         self.assertEqual(SCHEMA_VERSION, V1_2)
+
+    def test_requisicao_inclui_numero_do_cadastro_com_strip_e_zeros(self):
+        documento = self.job.documento_digital.documento
+        documento.numero = ' 0014905 '
+        documento.save(update_fields=['numero'])
+
+        services.solicitar_extracao(self.job, self.usuario)
+
+        requisicao = self.extrair.call_args.args[0]
+        self.assertEqual(requisicao['schema_version'], V1_3)
+        self.assertEqual(requisicao['numero_documento'], '0014905')
+        self.assertNotIn('numero_normalizado', requisicao)
+
+    def test_requisicao_preserva_pontuacao_e_zeros_do_numero(self):
+        documento = self.job.documento_digital.documento
+        documento.numero = 'M 14.905'
+        documento.save(update_fields=['numero'])
+
+        services.solicitar_extracao(self.job, self.usuario)
+
+        self.assertEqual(
+            self.extrair.call_args.args[0]['numero_documento'], 'M 14.905',
+        )
+
+    def test_requisicao_sem_numero_omite_chave(self):
+        documento = self.job.documento_digital.documento
+        documento.numero = '   '
+        documento.save(update_fields=['numero'])
+
+        services.solicitar_extracao(self.job, self.usuario)
+
+        self.assertNotIn('numero_documento', self.extrair.call_args.args[0])
+
+    def test_resposta_sem_numero_extraido_preserva_fluxo_atual(self):
+        extracao = services.solicitar_extracao(self.job, self.usuario)
+
+        self.assertNotIn('numero_extraido', extracao.payload.get('meta', {}))
+        self.assertNotIn('numero_extraido', extracao.payload_servico.get('meta', {}))
+        self.assertEqual(extracao.schema_version, V1_2)
 
     def test_aceita_payload_v1_2_com_transmissao_do_ato(self):
         """Regressão do incidente: o serviço responde v1.2 com livro/folha/data
