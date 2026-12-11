@@ -5,6 +5,9 @@ from django.db.models import ProtectedError, Q
 from django.db.models.signals import post_save, pre_delete
 from django.dispatch import receiver
 from .models import Documento, Lancamento, LancamentoOrigem
+from .services.lancamento_origem_leitura_service import (
+    LancamentoOrigemLeituraService,
+)
 from .services.lancamento_origem_service import LancamentoOrigemService
 from .utils.documento_identidade_utils import PREFIXOS_POR_TIPO
 from .utils.exclusao_contexto import imoveis_em_exclusao
@@ -16,6 +19,12 @@ logger = logging.getLogger(__name__)
 # A exceção carrega uma amostra dos objetos protetores (a view só usa os
 # tipos, para não vazar PII); o limite evita materializar referências em massa.
 LIMITE_REFERENCIAS_NA_EXCECAO = 20
+
+# Teto de candidatos textuais que a guarda confirma um a um em Python com o
+# leitor canônico. Acima dele não é possível confirmar todos: a guarda
+# bloqueia sem confirmar (bias-to-block) — nunca abre mão da proteção por
+# truncamento.
+LIMITE_CANDIDATOS_TEXTO = 200
 
 
 @receiver(post_save, sender=Lancamento)
@@ -56,11 +65,20 @@ def bloquear_exclusao_documento_referenciado(sender, instance, **kwargs):
     - ``Lancamento.origem`` textual de outro imóvel citando o número como
       token completo, por identidade normalizada: o prefixo de apresentação
       (``M``/``T``) e espaços são opcionais — ``M 200`` e ``200`` citam o
-      ``M200`` — e o limite de token mantém ``M2000`` sem citar ``200``. A
-      busca é restrita à MESMA TI e ao MESMO cartório de origem do
-      lançamento (explícito em ``cartorio_origem``; sem ele, o cartório do
-      documento do lançamento): a mesma matrícula em outro cartório ou TI é
-      homônimo legítimo e não bloqueia.
+      ``M200`` — e o limite de token mantém ``M2000`` sem citar ``200``. O
+      regex é apenas o PRÉ-FILTRO barato no banco; cada candidato é
+      CONFIRMADO em Python com o leitor canônico
+      (``LancamentoOrigemLeituraService.obter_origens``), comparando a
+      identidade completa ``(tipo, numero_normalizado, cartorio_id)``. A
+      guarda fica idêntica ao resolvedor por construção: a origem
+      ESTRUTURADA tem precedência (o texto legado só é lido quando ela não
+      existe), o número sem prefixo é ``matricula`` e o cartório é o de
+      fato (explícito em ``cartorio_origem``; sem ele, o do documento do
+      lançamento). A mesma matrícula em outro cartório é homônimo legítimo
+      e não bloqueia. A TI NÃO faz parte da identidade registral e não
+      restringe a busca: uma referência legada em imóvel de outra TI, no
+      mesmo cartório, resolve para este documento e quebraria a cadeia da
+      outra TI se a exclusão seguisse.
 
     Exclusão conjunta (#419): referências cujo imóvel também está sendo
     excluído (``registrar_imoveis_em_exclusao``, em
@@ -105,15 +123,12 @@ def bloquear_exclusao_documento_referenciado(sender, instance, **kwargs):
         prefixo = PREFIXOS_POR_TIPO.get(instance.tipo.tipo, '')
         corpo = r'\s*'.join(re.escape(caractere) for caractere in digitos)
         padrao = rf'(?<![0-9A-Za-z])(?:{re.escape(prefixo)}\s*)?{corpo}(?![0-9A-Za-z])'
-        referencias_origem_textual = (
+        # O regex é só o pré-filtro barato no banco; a confirmação da
+        # identidade completa (estrutura com precedência, tipo e cartório de
+        # fato) é em Python, com o MESMO leitor usado pelo resolvedor.
+        candidatos = list(
             Lancamento.objects
             .filter(origem__iregex=padrao)
-            # Mesma TI: homônimo em outra TI é outro documento legítimo.
-            .filter(
-                documento__imovel__terra_indigena_id=(
-                    instance.imovel.terra_indigena_id_id
-                )
-            )
             # Mesmo cartório: explícito no lançamento (cartorio_origem); sem
             # ele, o cartório do documento em que o lançamento está.
             .filter(
@@ -124,9 +139,31 @@ def bloquear_exclusao_documento_referenciado(sender, instance, **kwargs):
                 )
             )
             .exclude(documento__imovel_id__in=pular_imoveis)
+            .select_related('documento', 'cartorio_origem')
+            .prefetch_related(LancamentoOrigemLeituraService.prefetch_linhas())
             .distinct()
+            .order_by('pk')[:LIMITE_CANDIDATOS_TEXTO + 1]
         )
-        protegidos.extend(referencias_origem_textual[:LIMITE_REFERENCIAS_NA_EXCECAO])
+        alvo = (instance.tipo.tipo, instance.numero_normalizado, instance.cartorio_id)
+        if len(candidatos) > LIMITE_CANDIDATOS_TEXTO:
+            # Mais candidatos do que o teto confirma em Python: conservador,
+            # bloqueia sem confirmar (bias-to-block).
+            confirmados = candidatos[:LIMITE_REFERENCIAS_NA_EXCECAO]
+        else:
+            confirmados = [
+                lancamento for lancamento in candidatos
+                if any(
+                    (
+                        origem.tipo_documento,
+                        origem.numero_normalizado,
+                        origem.cartorio_id,
+                    ) == alvo
+                    for origem in LancamentoOrigemLeituraService.obter_origens(
+                        lancamento
+                    )
+                )
+            ]
+        protegidos.extend(confirmados[:LIMITE_REFERENCIAS_NA_EXCECAO])
 
     if not protegidos:
         return

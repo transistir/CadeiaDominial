@@ -14,7 +14,9 @@ from django.db.models import ProtectedError
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from dominial.models import Cartorios, Documento, DocumentoImportado, Imovel, Lancamento
+from dominial.models import (
+    Cartorios, Documento, DocumentoImportado, Imovel, Lancamento, LancamentoOrigem,
+)
 from dominial.forms import ImovelForm
 from dominial.services.documento_identidade_service import (
     DocumentoIdentidadeService,
@@ -116,6 +118,18 @@ class ExclusaoComReferenciaExternaTest(Issue419Fixture, TestCase):
                 self.doc_m200.delete()
         self.assertTrue(Documento.objects.filter(pk=self.doc_m200.pk).exists())
 
+    def test_origem_textual_sem_prefixo_nao_bloqueia_transcricao(self):
+        """O número sem prefixo é MATRÍCULA para o leitor canônico: '200' cita
+        o M200, não a transcrição T200 — a exclusão do T200 é permitida."""
+        imovel_d = self.criar_imovel(self.tis1, '400', nome='Imóvel D')
+        doc_t200 = self.criar_documento_ancestral(
+            imovel_d, '200', tipo='transcricao',
+        )
+        self._criar_origem_textual_externa('200')
+
+        doc_t200.delete()
+        self.assertFalse(Documento.objects.filter(pk=doc_t200.pk).exists())
+
     def test_origem_textual_com_numero_mais_longo_nao_bloqueia(self):
         """Falso positivo do contains: a origem 'M2000' de outro imóvel não
         cita o M200 — a checagem é por limite de token e a exclusão do
@@ -136,10 +150,30 @@ class ExclusaoComReferenciaExternaTest(Issue419Fixture, TestCase):
         self.doc_m200.delete()
         self.assertFalse(Documento.objects.filter(pk=self.doc_m200.pk).exists())
 
-    def test_origem_textual_de_outra_ti_nao_bloqueia(self):
-        """Homônimo de outra TI: a origem 'M200' lançada em imóvel de outra
-        Terra Indígena não trava a exclusão do M200 da TI1."""
+    def test_origem_textual_de_outra_ti_mesmo_cartorio_bloqueia(self):
+        """TI não faz parte da identidade registral: a origem 'M200' lançada
+        em imóvel de OUTRA TI, no MESMO cartório, resolve para este documento
+        e trava a exclusão — senão ela quebraria a cadeia da outra TI."""
         self._criar_origem_textual_externa('M200', tis=self.tis2)
+
+        with self.assertRaises(ProtectedError):
+            with transaction.atomic():
+                self.doc_m200.delete()
+        self.assertTrue(Documento.objects.filter(pk=self.doc_m200.pk).exists())
+
+    def test_origem_estruturada_tem_precedencia_sobre_texto(self):
+        """A estrutura manda: com ``LancamentoOrigem`` apontando para OUTRO
+        cartório, o texto legado 'M200' (e o ``cartorio_origem`` local) não é
+        lido — a exclusão do M200 local é permitida."""
+        imovel_c = self.criar_imovel(self.tis1, '300', nome='Imóvel C')
+        doc_m300 = self.criar_documento_principal(imovel_c, '300')
+        lancamento_c = self.criar_lancamento(
+            doc_m300, numero_documento_origem='M200',
+        )
+        LancamentoOrigem.objects.filter(lancamento=lancamento_c).update(
+            cartorio=self.outro_cartorio,
+        )
+        Lancamento.objects.filter(pk=lancamento_c.pk).update(origem='M200')
 
         self.doc_m200.delete()
         self.assertFalse(Documento.objects.filter(pk=self.doc_m200.pk).exists())

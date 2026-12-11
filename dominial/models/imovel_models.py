@@ -75,20 +75,12 @@ class Imovel(models.Model):
         self.clean()
         super().save(*args, **kwargs)
 
-    def delete(self, *args, **kwargs):
-        """Exclusão do imóvel registrando o contexto de exclusão conjunta.
+    # Nota (#419): não há override de ``delete()`` aqui. A guarda de
+    # ``Documento`` (``signals.py``) já soma o PRÓPRIO imóvel do documento a
+    # ``pular_imoveis``, o que cobre a exclusão individual; a exclusão em
+    # massa registra o contexto conjunta em ``SegregacaoQuerySet.delete``
+    # (``managers.py``).
 
-        As referências da própria cadeia (e as que apontam para imóveis já em
-        exclusão) não bloqueiam — a guarda de ``Documento`` (#419) pula as
-        referências cujo imóvel também está saindo (ver ``signals.py``).
-        """
-        # Import tardio: o __init__ de dominial.utils importa models (ciclo
-        # com o init do pacote de models, onde este módulo é carregado).
-        from ..utils.exclusao_contexto import registrar_imoveis_em_exclusao
-
-        with registrar_imoveis_em_exclusao([self.pk]):
-            return super().delete(*args, **kwargs)
-    
     def get_sigla_formatada(self):
         """
         Retorna a sigla formatada baseada no tipo do documento
