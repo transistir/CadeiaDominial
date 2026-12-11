@@ -83,9 +83,10 @@ class ExclusaoConjuntaDeImoveisTest(Issue419Fixture, TestCase):
         (estão no contexto de exclusão) e o documento adotado fica em B."""
         self._referencias_de_a_para_m200()
 
+        imovel_pk = self.imovel_a.pk
         self.imovel_a.delete()
 
-        self.assertFalse(Imovel.objects.filter(pk=self.imovel_a.pk).exists())
+        self.assertFalse(Imovel.objects.filter(pk=imovel_pk).exists())
         self.doc_m200.refresh_from_db()
         self.assertEqual(self.doc_m200.imovel_id, self.imovel_b.pk)
 

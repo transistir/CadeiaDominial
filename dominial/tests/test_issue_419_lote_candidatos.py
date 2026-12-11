@@ -68,8 +68,9 @@ class LoteDeCandidatosTextuaisTest(Issue419Fixture, TestCase):
     def _criar_candidatos_com_origem_estruturada(self, estruturas):
         """Lançamentos candidatos em OUTRA cadeia (imóvel C): o texto
         ``'200'`` casa o pré-filtro regex, mas cada um tem origem
-        ESTRUTURADA própria — é ela que decide a identidade. Devolve os
-        lançamentos na ordem de criação (a guarda ordena por ``pk``)."""
+        ESTRUTURADA própria — é ela que decide a identidade. Devolve
+        ``(lancamentos, documento)``: os lançamentos na ordem de criação
+        (a guarda ordena por ``pk``) e o documento C que os recebeu."""
         doc_m300 = self._criar_cadeia_c()
         lancamentos = []
         for numero, cartorio in estruturas:
@@ -81,7 +82,7 @@ class LoteDeCandidatosTextuaisTest(Issue419Fixture, TestCase):
             )
             Lancamento.objects.filter(pk=lancamento.pk).update(origem='200')
             lancamentos.append(lancamento)
-        return lancamentos
+        return lancamentos, doc_m300
 
     def _criar_cadeia_c(self):
         """Imóvel C (300) fora da cadeia de A, com documento principal."""
@@ -120,14 +121,20 @@ class LoteDeCandidatosTextuaisTest(Issue419Fixture, TestCase):
         self.assertFalse(Documento.objects.filter(pk=doc_pk).exists())
 
     def test_lote_com_referencia_real_bloqueia(self):
-        """Um candidato no SEGUNDO lote é referência real (estrutura =
-        M200 do cartório local): a iteração atravessa os lotes e a
-        exclusão continua bloqueada."""
-        self._criar_candidatos_com_origem_estruturada([
+        """Um candidato no SEGUNDO lote é referência real APENAS TEXTUAL
+        ('M200' do cartório local, sem ``LancamentoOrigem`` nem
+        ``documento_origem``): a guarda estruturada não o vê e o primeiro
+        lote só confirma falsos — só a travessia do laço textual até o
+        segundo lote bloqueia a exclusão."""
+        _, doc_m300 = self._criar_candidatos_com_origem_estruturada([
             ('M999', self.outro_cartorio),
             ('M999', self.outro_cartorio),
-            ('M200', self.cartorio),
         ])
+        # ``update()`` não dispara o signal de origens automáticas e
+        # ``criar_lancamento`` já grava ``cartorio_origem`` do cartório
+        # local (o pré-filtro casa): o candidato existe SÓ no texto.
+        lancamento_textual = self.criar_lancamento(doc_m300)
+        Lancamento.objects.filter(pk=lancamento_textual.pk).update(origem='M200')
 
         with lote_pequeno(2):
             with self.assertRaises(ProtectedError):

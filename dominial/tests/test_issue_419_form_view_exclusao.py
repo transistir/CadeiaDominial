@@ -68,6 +68,13 @@ class ExclusaoComReferenciaExternaTest(Issue419Fixture, TestCase):
         Lancamento.objects.filter(pk=lancamento_c.pk).update(**updates)
         return lancamento_c
 
+    def _excluir(self, objeto):
+        """Exclui e devolve o pk capturado ANTES: o ``delete()`` anula o pk
+        da instância e deixaria o assert seguinte sempre verde."""
+        pk = objeto.pk
+        objeto.delete()
+        return pk
+
     def test_documento_com_origem_estruturada_externa_bloqueia(self):
         lancamento_c = self._criar_referencia_externa()
         self.assertEqual(
@@ -137,8 +144,7 @@ class ExclusaoComReferenciaExternaTest(Issue419Fixture, TestCase):
         documento M200 deve funcionar."""
         self._criar_origem_textual_externa('M2000')
 
-        self.doc_m200.delete()
-        self.assertFalse(Documento.objects.filter(pk=self.doc_m200.pk).exists())
+        self.assertFalse(Documento.objects.filter(pk=self._excluir(self.doc_m200)).exists())
 
     def test_origem_textual_de_outro_cartorio_nao_bloqueia(self):
         """Homônimo de outro cartório: a origem 'M200' com cartorio_origem
@@ -148,8 +154,7 @@ class ExclusaoComReferenciaExternaTest(Issue419Fixture, TestCase):
             'M200', cartorio_origem_id=self.outro_cartorio.pk,
         )
 
-        self.doc_m200.delete()
-        self.assertFalse(Documento.objects.filter(pk=self.doc_m200.pk).exists())
+        self.assertFalse(Documento.objects.filter(pk=self._excluir(self.doc_m200)).exists())
 
     def test_origem_textual_de_outra_ti_mesmo_cartorio_bloqueia(self):
         """TI não faz parte da identidade registral: a origem 'M200' lançada
@@ -184,15 +189,12 @@ class ExclusaoComReferenciaExternaTest(Issue419Fixture, TestCase):
         lancamento_c = self._criar_referencia_externa()
 
         lancamento_c.origens_estruturadas.all().delete()
-        self.doc_m200.delete()
-        self.assertFalse(Documento.objects.filter(pk=self.doc_m200.pk).exists())
+        self.assertFalse(Documento.objects.filter(pk=self._excluir(self.doc_m200)).exists())
 
-        self.imovel_a.delete()
-        self.assertFalse(Imovel.objects.filter(pk=self.imovel_a.pk).exists())
+        self.assertFalse(Imovel.objects.filter(pk=self._excluir(self.imovel_a)).exists())
 
     def test_documento_sem_referencia_externa_pode_ser_excluido(self):
-        self.doc_m100.delete()
-        self.assertFalse(Documento.objects.filter(pk=self.doc_m100.pk).exists())
+        self.assertFalse(Documento.objects.filter(pk=self._excluir(self.doc_m100)).exists())
 
     def test_documento_adotado_nao_pode_ser_excluido(self):
         """Após a adoção, o documento vira origem da cadeia de B e não pode
