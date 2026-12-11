@@ -14,6 +14,7 @@ from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from dominial.models import (
     Cartorios,
@@ -299,3 +300,81 @@ class CardAdotaMatriculaAtualTest(Issue419Fixture, TestCase):
             ).count(),
             1,
         )
+
+
+@override_settings(MEDIA_ROOT='/tmp/issue-419-prb-media/')
+class DocumentoAdminGuardaIdentidadeTest(Issue419Fixture, TestCase):
+    """Admin: criar uma cópia da mesma identidade registral é barrado (P2, #419).
+
+    ``DocumentoAdmin.save_model`` salvava direto e permitia M200 em dois
+    imóveis. A guarda vive agora em ``Documento.clean()``, que o ``ModelForm``
+    do admin executa via ``full_clean()`` — o erro aparece no formulário e
+    nenhum documento novo é gravado. Edições de documento existente seguem
+    funcionando (a guarda só vale na criação, ``self._state.adding``).
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.admin = User.objects.create_superuser(
+            username='admin-419', password='senha-419',
+        )
+
+    def setUp(self):
+        self.client = Client()
+        self.client.force_login(self.admin)
+        self.imovel_a, _, self.doc_m200 = self.criar_cadeia_a_com_ancestral_m200()
+        self.imovel_b = self.criar_imovel(self.tis1, '300', nome='Imóvel B')
+
+    def _dados(self, imovel, numero='M200'):
+        return {
+            'imovel': imovel.pk,
+            'tipo': self.doc_m200.tipo_id,
+            'numero': numero,
+            'data': timezone.localdate().isoformat(),
+            'cartorio': self.cartorio.pk,
+            'livro': '12',
+            'folha': '345',
+            'origem': '',
+            'observacoes': '',
+        }
+
+    def test_criar_copia_em_outro_imovel_e_recusado_no_formulario(self):
+        antes = Documento.objects.count()
+
+        response = self.client.post(
+            reverse('admin:dominial_documento_add'),
+            self._dados(self.imovel_b),
+        )
+
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(Documento.objects.count(), antes)
+        self.assertContains(response, 'identidade registral')
+        self.assertIn(
+            'identidade registral',
+            ' '.join(response.context['adminform'].form.non_field_errors()),
+        )
+
+    def test_criar_identidade_inexistente_em_outro_imovel_funciona(self):
+        antes = Documento.objects.count()
+
+        response = self.client.post(
+            reverse('admin:dominial_documento_add'),
+            self._dados(self.imovel_b, numero='M700'),
+        )
+
+        self.assertEqual(response.status_code, 302, response.content)
+        self.assertEqual(Documento.objects.count(), antes + 1)
+
+    def test_editar_documento_existente_continua_funcionando(self):
+        dados = self._dados(self.imovel_a)
+        dados['livro'] = '99'  # muda campo que não compõe a identidade
+
+        response = self.client.post(
+            reverse('admin:dominial_documento_change', args=[self.doc_m200.pk]),
+            dados,
+        )
+
+        self.assertEqual(response.status_code, 302, response.content)
+        self.doc_m200.refresh_from_db()
+        self.assertEqual(self.doc_m200.livro, '99')

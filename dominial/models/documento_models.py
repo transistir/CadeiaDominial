@@ -137,5 +137,48 @@ class Documento(models.Model):
         )
 
     def clean(self):
+        self._validar_identidade_duplicada()
         # Verificar se o imóvel está sobreposto a uma terra indígena
         pass
+
+    def _validar_identidade_duplicada(self):
+        """Bloqueia a criação de uma cópia da mesma identidade registral (#419).
+
+        A identidade é (tipo + número normalizado + cartório) — a mesma do
+        ``DocumentoIdentidadeService``. Só é verificada na CRIAÇÃO
+        (``self._state.adding``): edições de um documento já existente não
+        são revalidadas aqui (a troca de cartório em edição já é protegida
+        por ``DocumentoAdmin.save_model``).
+
+        O ``ModelForm`` do admin chama ``full_clean()``, então o erro aparece
+        no formulário; ``save()``/bulk/seed não passam por ``clean()`` e
+        continuam com o comportamento atual.
+        """
+        if not self._state.adding:
+            return
+        if self.tipo_id is None or self.cartorio_id is None or not self.numero:
+            return
+        tipo_nome = getattr(self.tipo, 'tipo', None)
+        if not tipo_nome:
+            return
+        # Import local: evita o ciclo models -> utils -> models (o pacote
+        # ``dominial.utils`` importa ``hierarquia_utils``, que importa models).
+        from ..utils.documento_identidade_utils import DocumentoIdentidade
+        try:
+            identidade = DocumentoIdentidade(
+                tipo_nome, self.numero, self.cartorio_id,
+            )
+        except (TypeError, ValueError):
+            # Identidade inválida (prefixo contraditório, número vazio etc.):
+            # a validação de campo/formulário cuida do erro, não a de duplicada.
+            return
+        if Documento.objects.filter(
+            tipo__tipo=identidade.tipo,
+            numero_normalizado=identidade.numero_normalizado,
+            cartorio_id=identidade.cartorio_id,
+        ).exclude(pk=self.pk).exists():
+            raise ValidationError(
+                'Já existe outro documento com esta identidade registral '
+                '(tipo, número e cartório). Para associá-lo a este imóvel, '
+                'edite o documento existente em vez de criar uma cópia.'
+            )

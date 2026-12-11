@@ -1,4 +1,4 @@
-"""Testes do #419 (PR B) — Postgres: RED determinístico do fluxo de origem.
+"""Testes do #419 (PR B) — Postgres: corrida determinística do fluxo de origem.
 
 Rode com::
 
@@ -9,10 +9,21 @@ Prova, de forma determinística, que a TRAVA advisory (e não a constraint
 por-imóvel) é o que impede a duplicidade quando duas threads processam a
 MESMA identidade de origem em imóveis DISTINTOS.
 
-A barreira fica DENTRO de ``DocumentoIdentidadeService.resolver``, DEPOIS da
-resolução real: cada thread resolve ``nao_encontrado`` e só então espera a
-outra antes de criar. Isso força a ordem que o bug exige — ambas resolvem
-antes de qualquer uma criar — sem depender de timing.
+Dois testes, ambos SEM timeout como evidência (``threading.Barrier(2)`` sem
+timeout — se uma thread não chegar, o teste trava, nunca passa por um
+escalonamento favorável):
+
+- ``OrigemSemTravaTest`` (RED): a trava é neutralizada (no-op) e a barreira
+  fica DENTRO de ``DocumentoIdentidadeService.resolver``, DEPOIS da resolução
+  real. Cada thread resolve ``nao_encontrado`` e SÓ ENTÃO espera a outra antes
+  de criar. Isso força a corrida que o bug exige: sem a trava, as duas criam
+  cópias — 2 documentos.
+
+- ``OrigemComTravaTest``: a barreira é um start gate ANTES de entrar no
+  serviço (sem patch de resolver). Com a trava real, uma thread resolve, cria
+  e commita enquanto a outra espera na trava advisory e então encontra o
+  documento criado — 1 documento. A serialização é garantida pela trava, não
+  pelo escalonamento.
 """
 
 import threading
@@ -37,26 +48,16 @@ from dominial.tests.test_issue_419_prb_concorrencia_postgres import _Concorrenci
 
 @contextmanager
 def _trava_noop(*_args, **_kwargs):
-    """Simula a ausência da trava advisory no teste RED do fluxo de origem."""
+    """Simula a ausência da trava advisory no teste RED do fluxo de origem.
+
+    O caminho ``_criar_documento_origem`` delega a ``_obter_ou_criar_documento``,
+    que adquire ``travar_identidade`` (singular) — única trava deste fluxo.
+    """
     yield
 
 
-@skipUnless(
-    connection.vendor == 'postgresql',
-    'Corrida com pg_advisory_xact_lock só faz sentido no Postgres.',
-)
-class OrigemSemTravaRedTest(_ConcorrenciaBase):
-    """RED determinístico do fluxo de origem: a trava (não a constraint) é o
-    que impede a duplicidade.
-
-    - Sem a trava (``_trava_noop``): as duas passam a barreira juntas e criam
-      ``M400`` em imóveis DISTINTOS (a constraint por-imóvel aceita) → 2 docs.
-    - Com a trava ligada: só a primeira resolve antes do commit; a segunda
-      espera na trava advisory, e a barreira estoura por timeout (a segunda
-      nem chega a resolver antes do commit) → 1 doc.
-    """
-
-    BARREIRA_TIMEOUT = 3
+class _OrigemConcorrenciaBase(_ConcorrenciaBase):
+    """Fixture comum aos dois testes do fluxo de origem."""
 
     def setUp(self):
         super().setUp()
@@ -81,12 +82,14 @@ class OrigemSemTravaRedTest(_ConcorrenciaBase):
             origem='', cartorio_origem=self.cartorio, eh_inicio_matricula=True,
         )
 
-    def _rodar_origem(self, nome, imovel, lancamento, resultados):
+    def _rodar_origem(self, nome, imovel, lancamento, resultados, start_gate=None):
         try:
             close_old_connections()
             imovel = Imovel.objects.get(pk=imovel.pk)
             lancamento = Lancamento.objects.get(pk=lancamento.pk)
             cartorio = Cartorios.objects.get(pk=self.cartorio.pk)
+            if start_gate is not None:
+                start_gate.wait()  # start gate, sem timeout
             doc = LancamentoOrigemService._criar_documento_origem(
                 imovel, lancamento,
                 {'tipo': 'matricula', 'numero': 'M400'},
@@ -98,18 +101,40 @@ class OrigemSemTravaRedTest(_ConcorrenciaBase):
         finally:
             close_old_connections()
 
-    def _resolver_com_barreira(self, barreira, real_resolver):
+    def _disparar(self, threads):
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=30)
+
+    def _afirmar_sucesso(self, resultados, nomes=('a', 'b')):
+        for nome in nomes:
+            self.assertEqual(
+                resultados[nome][0], 'ok',
+                f'{nome} falhou na corrida: {resultados[nome]}',
+            )
+
+
+@skipUnless(
+    connection.vendor == 'postgresql',
+    'Corrida com pg_advisory_xact_lock só faz sentido no Postgres.',
+)
+class OrigemSemTravaTest(_OrigemConcorrenciaBase):
+    """RED determinístico: sem a trava advisory, duas threads criam 2 docs."""
+
+    def _resolver_com_barreira(self, barreira):
+        resolver_real = DocumentoIdentidadeService.resolver
+
         def resolver(identidade, queryset=None):
-            resultado = real_resolver(identidade, queryset)
-            try:
-                barreira.wait(timeout=self.BARREIRA_TIMEOUT)
-            except threading.BrokenBarrierError:
-                pass  # a outra thread não chegou (trava ligada): segue sozinha.
+            resultado = resolver_real(identidade, queryset)
+            # Só libera quando as DUAS resolverem ``nao_encontrado`` — sem
+            # timeout, a corrida é forçada em vez de esperada.
+            barreira.wait()
             return resultado
+
         return resolver
 
     def test_sem_trava_duas_threads_criam_dois_documentos(self):
-        """RED: sem a trava advisory, duas threads da mesma identidade criam 2."""
         barreira = threading.Barrier(2)
         resultados = {}
         threads = [
@@ -123,50 +148,37 @@ class OrigemSemTravaRedTest(_ConcorrenciaBase):
 
         with mock.patch.object(
             DocumentoIdentidadeService, 'resolver',
-            side_effect=self._resolver_com_barreira(
-                barreira, DocumentoIdentidadeService.resolver,
-            ),
+            side_effect=self._resolver_com_barreira(barreira),
         ), mock.patch(
             'dominial.services.lancamento_documento_service.travar_identidade',
             _trava_noop,
         ):
-            for thread in threads:
-                thread.start()
-            for thread in threads:
-                thread.join(timeout=30)
+            self._disparar(threads)
 
-        for nome in ('a', 'b'):
-            self.assertEqual(
-                resultados[nome][0], 'ok', f'{nome} falhou: {resultados[nome]}',
-            )
+        self._afirmar_sucesso(resultados)
         self.assertEqual(self.documentos_400().count(), 2)
 
+
+@skipUnless(
+    connection.vendor == 'postgresql',
+    'Corrida com pg_advisory_xact_lock só faz sentido no Postgres.',
+)
+class OrigemComTravaTest(_OrigemConcorrenciaBase):
+    """Com a trava real, a mesma corrida serializa e resulta em 1 documento."""
+
     def test_com_trava_apenas_uma_thread_cria_um_documento(self):
-        """Com a trava ligada, a mesma corrida resulta em 1 documento."""
-        barreira = threading.Barrier(2)
+        start_gate = threading.Barrier(2)
         resultados = {}
         threads = [
             threading.Thread(target=self._rodar_origem, args=(
-                'a', self.imovel_a, self.lancamento_a, resultados,
+                'a', self.imovel_a, self.lancamento_a, resultados, start_gate,
             )),
             threading.Thread(target=self._rodar_origem, args=(
-                'b', self.imovel_b, self.lancamento_b, resultados,
+                'b', self.imovel_b, self.lancamento_b, resultados, start_gate,
             )),
         ]
 
-        with mock.patch.object(
-            DocumentoIdentidadeService, 'resolver',
-            side_effect=self._resolver_com_barreira(
-                barreira, DocumentoIdentidadeService.resolver,
-            ),
-        ):
-            for thread in threads:
-                thread.start()
-            for thread in threads:
-                thread.join(timeout=30)
+        self._disparar(threads)
 
-        for nome in ('a', 'b'):
-            self.assertEqual(
-                resultados[nome][0], 'ok', f'{nome} falhou: {resultados[nome]}',
-            )
+        self._afirmar_sucesso(resultados)
         self.assertEqual(self.documentos_400().count(), 1)
