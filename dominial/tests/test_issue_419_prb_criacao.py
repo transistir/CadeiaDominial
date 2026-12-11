@@ -179,6 +179,30 @@ class CardViewTest(Issue419Fixture, TestCase):
         doc_m200.refresh_from_db()
         self.assertEqual(doc_m200.imovel_id, imovel_a.pk)
 
+    def test_view_adota_matricula_atual_quando_matricula_sem_prefixo(self):
+        """A matrícula atual sem prefixo (``200``) casa com o card ``M200``.
+
+        Antes (#419, PR B) a view comparava ``codigo_origem == imovel.matricula``
+        em texto bruto: ``'M200' != '200'`` → cartório não resolvido → 400 sem
+        adoção. Agora a identidade normalizada casa, o card ADOTA (move
+        ``Documento.imovel``) e nenhum documento novo é criado.
+        """
+        imovel_a, _, doc_m200 = self.criar_cadeia_a_com_ancestral_m200()
+        imovel_b = self.criar_imovel(self.tis1, '200', nome='Imóvel B')
+        antes = Documento.objects.count()
+
+        response = self.client.get(
+            self._url(imovel_b, 'M200'),
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+        )
+
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertTrue(response.json()['success'])
+        self.assertEqual(response.json()['documento_id'], doc_m200.pk)
+        self.assertEqual(Documento.objects.count(), antes)
+        doc_m200.refresh_from_db()
+        self.assertEqual(doc_m200.imovel_id, imovel_b.pk)
+
     def test_view_identidade_fora_do_escopo_retorna_400(self):
         imovel_a, _, doc_m200 = self.criar_cadeia_a_com_ancestral_m200()  # TI1
         imovel_b_ti2 = self.criar_imovel(self.tis2, '300', nome='Imóvel B TI2')

@@ -591,10 +591,6 @@ class LancamentoOrigemService:
                     except OrigemRestritaError:
                         restritas.append(indice_unico)
                         continue
-                    except OrigemInvalidaError:
-                        LancamentoOrigemService._registrar_falha_origem(lancamento, origem_info)
-                        falhas += 1
-                        continue
                     except Exception:
                         LancamentoOrigemService._registrar_falha_origem(lancamento, origem_info)
                         falhas += 1
@@ -851,10 +847,6 @@ class LancamentoOrigemService:
                                 documento_criado = LancamentoOrigemService._criar_documento_automatico_com_cartorio(imovel, lancamento, origem_info, cartorio, livro_origem_informado=dados_origem['livro'], folha_origem_informada=dados_origem['folha'], documentos_queryset=documentos_queryset)
                         except OrigemRestritaError:
                             restritas.append(indice_origem)
-                            continue
-                        except OrigemInvalidaError:
-                            LancamentoOrigemService._registrar_falha_origem(lancamento, origem_info)
-                            falhas += 1
                             continue
                         except Exception:
                             LancamentoOrigemService._registrar_falha_origem(lancamento, origem_info)
@@ -1435,6 +1427,8 @@ class LancamentoOrigemService:
         documentos_queryset,
     ):
         """Núcleo: delega resolução/trava/criação ao primitivo único (#419, PR B)."""
+        if documentos_queryset is None:
+            raise TypeError('_criar_documento_origem exige documentos_queryset explícito')
         tipo, numero = origem_info['tipo'], origem_info['numero']
         # Identidade inválida falha fechado ANTES de travar/criar (#419):
         # prefixo contraditório e número ainda prefixado após normalizar.

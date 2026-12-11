@@ -22,7 +22,7 @@ from unittest import mock, skipUnless
 
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
-from django.db import OperationalError, close_old_connections, connection, transaction
+from django.db import close_old_connections, connection, transaction
 from django.test import TransactionTestCase
 from django.utils import timezone
 
@@ -361,19 +361,29 @@ class SavepointPorOrigemTest(_ConcorrenciaBase):
         ordem_travas = []
         real_travar = travar_identidade
         chamadas = {'n': 0}
-        real_get_or_create = DocumentoTipo.objects.get_or_create
+        real_criar = LancamentoOrigemService._criar_documento_automatico_com_cartorio
 
-        def get_or_create_falha_segunda(**kwargs):
+        def criar_falha_real_no_meio(*args, **kwargs):
+            # Erro SQL de VERDADE (divisão por zero) no meio do lote: aborta
+            # a transação Postgres, que só o ROLLBACK TO SAVEPOINT recupera —
+            # o mock de ``OperationalError`` não exercitava esse caminho.
             chamadas['n'] += 1
             if chamadas['n'] == 2:
-                raise OperationalError('falha simulada na segunda origem')
-            return real_get_or_create(**kwargs)
+                with connection.cursor() as cursor:
+                    cursor.execute('SELECT 1/0')
+            return real_criar(*args, **kwargs)
 
         def travar_registrando(tipo, numero_normalizado, cartorio_id):
             ordem_travas.append((tipo, numero_normalizado, cartorio_id))
             return real_travar(tipo, numero_normalizado, cartorio_id)
 
-        with mock.patch.object(DocumentoTipo.objects, 'get_or_create', side_effect=get_or_create_falha_segunda), mock.patch('dominial.utils.identidade_lock.travar_identidade', side_effect=travar_registrando):
+        with mock.patch.object(
+            LancamentoOrigemService, '_criar_documento_automatico_com_cartorio',
+            side_effect=criar_falha_real_no_meio,
+        ), mock.patch(
+            'dominial.utils.identidade_lock.travar_identidade',
+            side_effect=travar_registrando,
+        ):
             mensagem = LancamentoOrigemService.processar_origens_automaticas(self.lancamento, 'M300; M100; M200', self.imovel_b, documentos_queryset=Documento.objects.all())
 
         self.assertEqual(Documento.objects.filter(numero_normalizado__in=['300', '200'], cartorio_id=self.cartorio.id).count(), 2)

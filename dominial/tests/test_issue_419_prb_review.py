@@ -147,6 +147,22 @@ class OrigemPrefixoContraditorioTest(Issue419Fixture, TestCase):
         self.assertNotIn('outra TI', mensagem or '')
 
 
+class OrigemSemDocumentosQuerysetTest(Issue419Fixture, TestCase):
+    """``_criar_documento_origem`` sem ``documentos_queryset`` falha fechado (#419, PR B)."""
+
+    def test_sem_documentos_queryset_levanta_typeerror_e_nao_cria(self):
+        imovel = self.criar_imovel(self.tis1, '300', nome='Imóvel B')
+        antes = Documento.objects.count()
+
+        with self.assertRaisesMessage(TypeError, 'exige documentos_queryset explícito'):
+            LancamentoOrigemService._criar_documento_origem(
+                imovel, None, {'tipo': 'matricula', 'numero': 'M888'}, self.cartorio,
+                documentos_queryset=None,
+            )
+
+        self.assertEqual(Documento.objects.count(), antes)
+
+
 @override_settings(MEDIA_ROOT='/tmp/issue-419-prb-media/')
 class CardCartorioCanonicoTest(Issue419Fixture, TestCase):
     """Card: cartório determinado pelo leitor canônico, nunca por ``icontains``."""

@@ -267,20 +267,20 @@ def criar_documento_automatico(request, tis_id, imovel_id, codigo_origem):
         # documento com a identidade correta.
         cartorio_documento = None
 
-        # Primeiro documento da cadeia dominial (matrícula atual) → cartório
-        # do imóvel.
-        if codigo_origem == imovel.matricula:
+        # Normaliza UMA vez; a matrícula atual casa pela identidade normalizada (#419, PR B).
+        try:
+            numero_normalizado = normalizar_numero_documento(codigo_origem, tipo_documento)
+        except (TypeError, ValueError):
+            if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+                return JsonResponse({'error': f'Código de origem "{codigo_origem}" não é válido.'}, status=400)
+            messages.error(request, f'Código de origem "{codigo_origem}" não é válido.')
+            return redirect('cadeia_dominial', tis_id=tis_id, imovel_id=imovel_id)
+        # Primeiro documento da cadeia (matrícula atual) → cartório do imóvel.
+        if tipo_documento == imovel.tipo_documento_principal and numero_normalizado == imovel.matricula_normalizada:
             cartorio_documento = imovel.cartorio
         else:
-            try:
-                prefixo = 'M' if tipo_documento == 'matricula' else 'T'
-                codigo_canonico = prefixo + normalizar_numero_documento(codigo_origem, tipo_documento)
-            except (TypeError, ValueError):
-                if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-                    return JsonResponse({'error': f'Código de origem "{codigo_origem}" não é válido.'}, status=400)
-                messages.error(request, f'Código de origem "{codigo_origem}" não é válido.')
-                return redirect('cadeia_dominial', tis_id=tis_id, imovel_id=imovel_id)
-
+            prefixo = 'M' if tipo_documento == 'matricula' else 'T'
+            codigo_canonico = prefixo + numero_normalizado
             lancamentos = Lancamento.objects.filter(
                 documento__imovel=imovel,
             ).prefetch_related(
