@@ -74,7 +74,13 @@ class Imovel(models.Model):
     def save(self, *args, **kwargs):
         self.clean()
         super().save(*args, **kwargs)
-    
+
+    # Nota (#419): não há override de ``delete()`` aqui. A guarda de
+    # ``Documento`` (``signals.py``) já soma o PRÓPRIO imóvel do documento a
+    # ``pular_imoveis``, o que cobre a exclusão individual; a exclusão em
+    # massa registra o contexto conjunta em ``SegregacaoQuerySet.delete``
+    # (``managers.py``).
+
     def get_sigla_formatada(self):
         """
         Retorna a sigla formatada baseada no tipo do documento
