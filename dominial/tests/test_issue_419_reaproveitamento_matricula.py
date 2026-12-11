@@ -35,6 +35,7 @@ from dominial.services.documento_identidade_service import (
     DocumentoIdentidadeService,
     ResultadoResolucaoDocumento,
 )
+from dominial.services import lancamento_documento_service
 from dominial.services.hierarquia_arvore_service import HierarquiaArvoreService
 from dominial.services.lancamento_documento_service import LancamentoDocumentoService
 from dominial.tests.issue_419_fixtures import Issue419Fixture, atribuir_tis
@@ -323,12 +324,22 @@ class IdentidadeForaDoEscopoTest(Issue419Fixture, TestCase):
         )
 
     def test_colisao_restrita_no_handler_de_integrityerror_bloqueia(self):
-        """Corrida: criação colide e a re-resolução no escopo é vazia —
-        a checagem global do handler de ``IntegrityError`` também devolve a
-        mensagem genérica em vez de criar ou vazar a origem."""
+        """Corrida: a criação colide e, no handler de ``IntegrityError``, a
+        checagem global detecta a identidade fora do escopo → mensagem
+        genérica em vez de criar ou vazar a origem.
+
+        Para chegar ao handler, a checagem ANTES de criar é forçada a passar
+        (1ª chamada devolve ``False``); no handler ela detecta (2ª chamada,
+        ``True``). ``_criar_documento`` levanta ``IntegrityError``,
+        simulando a colisão da constraint de identidade na corrida.
+        """
         antes = Documento.objects.count()
 
         with mock.patch.object(
+            lancamento_documento_service,
+            'identidade_existe_fora_do_escopo',
+            side_effect=[False, True],
+        ), mock.patch.object(
             LancamentoDocumentoService, '_criar_documento',
             side_effect=IntegrityError,
         ):

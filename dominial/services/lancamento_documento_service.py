@@ -2,6 +2,8 @@
 Service especializado para operações com documentos relacionados a lançamentos
 """
 
+from functools import partial
+
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.utils import timezone
@@ -11,7 +13,7 @@ from ..managers import (
     documentos_no_escopo,
     identidade_existe_fora_do_escopo,
 )
-from ..models import Documento, DocumentoImportado
+from ..models import Documento, DocumentoImportado, Imovel, UserImovel
 from ..services.cache_service import CacheService
 from ..services.documento_identidade_service import DocumentoIdentidadeService
 from ..utils.documento_identidade_utils import (
@@ -92,19 +94,28 @@ class LancamentoDocumentoService:
 
         Antes de criar, resolve a identidade registral (tipo + número +
         cartório) com ``DocumentoIdentidadeService`` dentro de uma trava
-        advisory. Se um documento com a mesma identidade já existir:
+        advisory. A trava serializa apenas ESTE caminho
+        (``criar_documento_matricula_automatico``): os demais caminhos de
+        criação/resolução de documento são do PR B e a constraint global de
+        identidade é do PR D — a garantia é parcial até ambos existirem.
+        Se um documento com a mesma identidade já existir:
         - do próprio imóvel → devolvido sem alterações (idempotente);
         - matrícula atual de outro imóvel → ``ValidationError``;
         - em outra TI → ``ValidationError`` (não há adoção cross-TI);
         - ancestral de outra cadeia da MESMA TI → adotado: muda o imóvel
           dono, registra ``DocumentoImportado`` da cadeia de origem e
-          invalida os caches dos dois imóveis. Lançamentos, pessoas,
-          origens, PDFs e os campos de conteúdo do documento não mudam.
+          invalida os caches dos dois imóveis no commit da transação.
+          Lançamentos, pessoas, origens, PDFs e os campos de conteúdo do
+          documento não mudam.
         Só cria um documento novo quando a identidade não existe — e, se a
         criação colidir (corrida), re-resolve uma vez e adota. Se a
         identidade existe FORA do escopo do usuário (D1/D3 do #132, checagem
         booleana global antes de criar e no re-resolve da corrida), bloqueia
         com mensagem genérica em vez de criar uma cópia cross-TI.
+
+        ``DocumentoImportado`` é criado como RASTRO do reaproveitamento: não
+        concede acesso ao imóvel de origem nem participa da guarda de
+        exclusão de documentos (ver ``signals.py``).
 
         Args:
             imovel: Imóvel para garantir o documento principal
@@ -117,9 +128,11 @@ class LancamentoDocumentoService:
         Raises:
             ValidationError: quando ``imovel.cartorio_id`` está ausente (#114),
                 quando a identidade está ambígua, quando o documento é a
-                matrícula atual de outro imóvel, está em outra TI ou existe
-                fora do escopo do usuário (mensagem genérica, sem IDs), ou
-                quando a criação colide sem documento resolvível.
+                matrícula atual de outro imóvel, está em outra TI, existe
+                fora do escopo do usuário (mensagem genérica, sem IDs),
+                quando haveria usuários com acesso direto legado ao imóvel
+                de origem que perderiam o acesso, ou quando a criação colide
+                sem documento resolvível.
             ValueError: quando o número é vazio, contradiz o prefixo do tipo
                 ou contém apenas o prefixo. A exceção sobe sem captura —
                 callers que precisam tratar devem envolvê-la em ``try``.
@@ -276,9 +289,28 @@ class LancamentoDocumentoService:
                 'só é permitido dentro da mesma Terra Indígena.'
             )
 
+        # Perda de acesso legado (#419): usuários atribuídos diretamente ao
+        # imóvel de origem por UserImovel (legado temporário, sem TI) que não
+        # tenham acesso ao imóvel de destino perderiam a visibilidade do
+        # documento com a mudança de dono. A adoção é recusada sem mover nada.
+        vinculos = (
+            UserImovel.objects.filter(imovel=documento.imovel)
+            .exclude(user__is_superuser=True)
+            .select_related('user')
+        )
+        for vinculo in vinculos:
+            if not Imovel.objects.for_user(vinculo.user).filter(pk=imovel.pk).exists():
+                raise ValidationError(
+                    'Há usuários com acesso direto ao imóvel de origem que perderiam '
+                    'o acesso ao documento. Ajuste as atribuições de acesso antes de '
+                    'reaproveitar.'
+                )
+
         imovel_origem = documento.imovel
         documento.imovel = imovel
         documento.save(update_fields=['imovel'])
+        # Rastro do reaproveitamento: não concede acesso ao imóvel de origem
+        # nem participa da guarda de exclusão de documentos (signals.py).
         DocumentoImportado.objects.get_or_create(
             documento=documento,
             imovel_origem=imovel_origem,
@@ -286,11 +318,17 @@ class LancamentoDocumentoService:
                 'importado_por': user if getattr(user, 'is_authenticated', False) else None,
             },
         )
-        CacheService.invalidate_documentos_imovel(imovel_origem.pk)
-        CacheService.invalidate_tronco_principal(imovel_origem.pk)
-        CacheService.invalidate_documentos_imovel(imovel.pk)
-        CacheService.invalidate_tronco_principal(imovel.pk)
+        # Invalidar no COMMIT: invalidar antes do commit recarregaria o cache
+        # com o estado pré-adoção se a transação rolasse back.
+        transaction.on_commit(partial(LancamentoDocumentoService._invalidar_caches, imovel_origem.pk))
+        transaction.on_commit(partial(LancamentoDocumentoService._invalidar_caches, imovel.pk))
         return documento
+
+    @staticmethod
+    def _invalidar_caches(imovel_id):
+        """Invalida os caches derivados do imóvel (documentos e tronco)."""
+        CacheService.invalidate_documentos_imovel(imovel_id)
+        CacheService.invalidate_tronco_principal(imovel_id)
 
     @staticmethod
     def obter_documentos_por_imovel(imovel):

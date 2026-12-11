@@ -14,7 +14,7 @@ from django.db.models import ProtectedError
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from dominial.models import Documento, DocumentoImportado, Imovel, Lancamento
+from dominial.models import Cartorios, Documento, DocumentoImportado, Imovel, Lancamento
 from dominial.forms import ImovelForm
 from dominial.services.documento_identidade_service import (
     DocumentoIdentidadeService,
@@ -35,6 +35,10 @@ class ExclusaoComReferenciaExternaTest(Issue419Fixture, TestCase):
     def setUpTestData(cls):
         super().setUpTestData()
         atribuir_tis(cls.user, cls.tis1)
+        cls.outro_cartorio = Cartorios.objects.create(
+            nome='Cartório Outro 419', cns='CNS-419-OUTRO',
+            cidade='Outra cidade', estado='MS',
+        )
 
     def setUp(self):
         cache.clear()
@@ -49,14 +53,17 @@ class ExclusaoComReferenciaExternaTest(Issue419Fixture, TestCase):
         doc_m300 = self.criar_documento_principal(imovel_c, '300')
         return self.criar_lancamento(doc_m300, numero_documento_origem='M200')
 
-    def _criar_origem_textual_externa(self, texto):
+    def _criar_origem_textual_externa(self, texto, cartorio_origem_id=None, tis=None):
         """Imóvel C (300) com lançamento cuja ``origem`` textual cita
         ``texto`` — sem origem estruturada nem ``documento_origem``.
         ``update()`` não dispara o signal de origens automáticas."""
-        imovel_c = self.criar_imovel(self.tis1, '300', nome='Imóvel C')
+        imovel_c = self.criar_imovel(tis or self.tis1, '300', nome='Imóvel C')
         doc_m300 = self.criar_documento_principal(imovel_c, '300')
         lancamento_c = self.criar_lancamento(doc_m300)
-        Lancamento.objects.filter(pk=lancamento_c.pk).update(origem=texto)
+        updates = {'origem': texto}
+        if cartorio_origem_id is not None:
+            updates['cartorio_origem_id'] = cartorio_origem_id
+        Lancamento.objects.filter(pk=lancamento_c.pk).update(**updates)
         return lancamento_c
 
     def test_documento_com_origem_estruturada_externa_bloqueia(self):
@@ -89,11 +96,50 @@ class ExclusaoComReferenciaExternaTest(Issue419Fixture, TestCase):
                 self.doc_m200.delete()
         self.assertTrue(Documento.objects.filter(pk=self.doc_m200.pk).exists())
 
+    def test_origem_textual_com_espaco_bloqueia(self):
+        """Variante de apresentação: 'M 200' (espaço após o prefixo) cita o
+        M200 e trava a exclusão."""
+        self._criar_origem_textual_externa('M 200')
+
+        with self.assertRaises(ProtectedError):
+            with transaction.atomic():
+                self.doc_m200.delete()
+        self.assertTrue(Documento.objects.filter(pk=self.doc_m200.pk).exists())
+
+    def test_origem_textual_sem_prefixo_bloqueia(self):
+        """Variante de apresentação: '200' (sem o M) cita o M200 do mesmo
+        cartório/TI e trava a exclusão."""
+        self._criar_origem_textual_externa('200')
+
+        with self.assertRaises(ProtectedError):
+            with transaction.atomic():
+                self.doc_m200.delete()
+        self.assertTrue(Documento.objects.filter(pk=self.doc_m200.pk).exists())
+
     def test_origem_textual_com_numero_mais_longo_nao_bloqueia(self):
         """Falso positivo do contains: a origem 'M2000' de outro imóvel não
         cita o M200 — a checagem é por limite de token e a exclusão do
         documento M200 deve funcionar."""
         self._criar_origem_textual_externa('M2000')
+
+        self.doc_m200.delete()
+        self.assertFalse(Documento.objects.filter(pk=self.doc_m200.pk).exists())
+
+    def test_origem_textual_de_outro_cartorio_nao_bloqueia(self):
+        """Homônimo de outro cartório: a origem 'M200' com cartorio_origem
+        diferente do cartório do documento é outra matrícula legítima e não
+        trava a exclusão."""
+        self._criar_origem_textual_externa(
+            'M200', cartorio_origem_id=self.outro_cartorio.pk,
+        )
+
+        self.doc_m200.delete()
+        self.assertFalse(Documento.objects.filter(pk=self.doc_m200.pk).exists())
+
+    def test_origem_textual_de_outra_ti_nao_bloqueia(self):
+        """Homônimo de outra TI: a origem 'M200' lançada em imóvel de outra
+        Terra Indígena não trava a exclusão do M200 da TI1."""
+        self._criar_origem_textual_externa('M200', tis=self.tis2)
 
         self.doc_m200.delete()
         self.assertFalse(Documento.objects.filter(pk=self.doc_m200.pk).exists())

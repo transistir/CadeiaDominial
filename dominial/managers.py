@@ -103,6 +103,24 @@ class SegregacaoQuerySet(models.QuerySet):
             | Q(pk__in=imoveis_diretos_ids(user))
         )
 
+    def delete(self):
+        """Exclusão de imóveis registrando o contexto de exclusão conjunta.
+
+        Referências ENTRE os imóveis excluídos (``documento_origem``,
+        ``LancamentoOrigem`` e citação textual na ``origem``) apontam para
+        objetos que também vão sair — a guarda de exclusão de ``Documento``
+        (#419, em ``signals.py``) não deve bloquear por elas. Individual e
+        em massa passam por aqui: a exclusão via cascade de outro modelo não
+        passa por ``QuerySet.delete()``.
+        """
+        # Import tardio: managers é carregado no meio do init do pacote de
+        # models, e o __init__ de dominial.utils importa models (ciclo).
+        from .utils.exclusao_contexto import registrar_imoveis_em_exclusao
+
+        ids = list(self.values_list('pk', flat=True))
+        with registrar_imoveis_em_exclusao(ids):
+            return super().delete()
+
 
 class SegregacaoManager(models.Manager.from_queryset(SegregacaoQuerySet)):
     """Manager padrão de ``Imovel``, expondo ``for_user(user)``."""

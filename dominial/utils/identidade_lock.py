@@ -12,6 +12,12 @@ bancos (SQLite etc.) é um no-op — a serialização local vem do próprio
 
 DEVE ser usado dentro de ``transaction.atomic()`` (``pg_advisory_xact_lock``
 é uma trava de transação; fora de transação ela se solta imediatamente).
+
+GARANTIA PARCIAL (#419): hoje só
+``LancamentoDocumentoService.criar_documento_matricula_automatico`` usa a
+trava — os demais caminhos de criação/resolução de documento com identidade
+registral são do PR B e a constraint global de identidade é do PR D. Até
+esses existirem, a serialização aqui não cobre todas as corridas do banco.
 """
 
 import hashlib

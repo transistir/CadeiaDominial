@@ -16,11 +16,12 @@ Cenários: 10 (mecanismo do bug), 11 (chamadas concorrentes do serviço) e
 """
 
 import threading
+import time
 from unittest import skipUnless
 
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
-from django.db import close_old_connections, connection
+from django.db import close_old_connections, connection, transaction
 from django.test import TransactionTestCase
 from django.utils import timezone
 
@@ -35,6 +36,7 @@ from dominial.models import (
     UserTI,
 )
 from dominial.services.lancamento_documento_service import LancamentoDocumentoService
+from dominial.utils.identidade_lock import travar_identidade
 
 SERVICO = LancamentoDocumentoService.criar_documento_matricula_automatico
 
@@ -114,9 +116,10 @@ class MecanismoBugConstraintPorImovelTest(TransactionTestCase):
     def tearDown(self):
         # A constraint global só pode voltar sem os dados de teste (o teste
         # do mecanismo deixa propositalmente 2 documentos com a mesma
-        # identidade no banco). O rastro de importação sai primeiro: a
-        # exclusão em massa dos dois imóveis juntos acionaria a guarda
-        # #419, que protege o fluxo real (exclusão de um imóvel por vez).
+        # identidade no banco). A exclusão em massa dos dois imóveis é
+        # permitida pela guarda #419: ambos estão no contexto de exclusão
+        # conjunta, então as referências entre eles não bloqueiam (o rastro
+        # DocumentoImportado sai por cascade).
         DocumentoImportado.objects.all().delete()
         Imovel.objects.all().delete()
         _restaurar_constraint()
@@ -245,7 +248,14 @@ class IdentidadeForaDoEscopoTest(TransactionTestCase):
     'Corrida com pg_advisory_xact_lock só faz sentido no Postgres.',
 )
 class ChamadasConcorrentesTest(TransactionTestCase):
-    """Cenário 11: duas chamadas concorrentes para o mesmo imóvel → 1 doc."""
+    """Cenário 11: duas chamadas concorrentes para o mesmo imóvel → 1 doc.
+
+    Este teste é de IDEMPOTÊNCIA sob concorrência do serviço (o estado final
+    fica correto: um único documento, mesmo ID nas duas chamadas). Ele não
+    prova a trava advisory por si só — a prova do primitivo (seções críticas
+    com a mesma chave não se sobrepõem) está em
+    ``TravaIdentidadePrimitivoTest``.
+    """
 
     def setUp(self):
         _trocar_constraint()
@@ -311,3 +321,72 @@ class ChamadasConcorrentesTest(TransactionTestCase):
         )
         self.assertEqual(documentos.count(), 1)
         self.assertEqual(documentos.get().imovel_id, self.imovel_b.pk)
+
+
+@skipUnless(
+    connection.vendor == 'postgresql',
+    'pg_advisory_xact_lock só existe no Postgres.',
+)
+class TravaIdentidadePrimitivoTest(TransactionTestCase):
+    """Primitivo da trava advisory (#419): duas seções críticas com a MESMA
+    chave não se sobrepõem — a segunda só entra depois do commit da primeira.
+
+    Prova o mecanismo isolado de ``travar_identidade``, sem o serviço; o
+    serviço é coberto por ``ChamadasConcorrentesTest`` (idempotência sob
+    concorrência).
+    """
+
+    def setUp(self):
+        self.cartorio = Cartorios.objects.create(
+            nome='Cartório trava 419', cns='CNS-419-TRAVA',
+            cidade='Cidade trava', estado='MS',
+        )
+
+    def tearDown(self):
+        close_old_connections()
+
+    def test_secoes_com_a_mesma_chave_nao_sobrepoem(self):
+        eventos = []  # (nome, 'in'/'out', monotonic) sob trava de lista
+        trava_lista = threading.Lock()
+
+        def secao_critica(nome):
+            try:
+                close_old_connections()
+                with transaction.atomic():
+                    with travar_identidade('matricula', '200', self.cartorio.id):
+                        with trava_lista:
+                            eventos.append((nome, 'in', time.monotonic()))
+                        time.sleep(0.2)
+                        with trava_lista:
+                            eventos.append((nome, 'out', time.monotonic()))
+            finally:
+                close_old_connections()
+
+        threads = [
+            threading.Thread(target=secao_critica, args=('a',)),
+            threading.Thread(target=secao_critica, args=('b',)),
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=30)
+
+        self.assertEqual(
+            len(eventos), 4, f'Seções incompletas (thread morta?): {eventos}',
+        )
+        por_nome = {}
+        for nome, fase, momento in eventos:
+            por_nome.setdefault(nome, {})[fase] = momento
+        self.assertEqual(set(por_nome), {'a', 'b'})
+        a_in, a_out = por_nome['a']['in'], por_nome['a']['out']
+        b_in, b_out = por_nome['b']['in'], por_nome['b']['out']
+
+        # Uma seção só pode começar depois que a outra terminou (e a
+        # transação dela commitou): intervalos disjuntos.
+        self.assertTrue(
+            a_out <= b_in or b_out <= a_in,
+            f'Seções críticas sobrepostas: {eventos}',
+        )
+        # Sanity: a trava não encurtou as seções (cada uma contém o sleep).
+        self.assertGreaterEqual(a_out - a_in, 0.2)
+        self.assertGreaterEqual(b_out - b_in, 0.2)

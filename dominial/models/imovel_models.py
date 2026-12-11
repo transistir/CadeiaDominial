@@ -74,6 +74,20 @@ class Imovel(models.Model):
     def save(self, *args, **kwargs):
         self.clean()
         super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        """Exclusão do imóvel registrando o contexto de exclusão conjunta.
+
+        As referências da própria cadeia (e as que apontam para imóveis já em
+        exclusão) não bloqueiam — a guarda de ``Documento`` (#419) pula as
+        referências cujo imóvel também está saindo (ver ``signals.py``).
+        """
+        # Import tardio: o __init__ de dominial.utils importa models (ciclo
+        # com o init do pacote de models, onde este módulo é carregado).
+        from ..utils.exclusao_contexto import registrar_imoveis_em_exclusao
+
+        with registrar_imoveis_em_exclusao([self.pk]):
+            return super().delete(*args, **kwargs)
     
     def get_sigla_formatada(self):
         """

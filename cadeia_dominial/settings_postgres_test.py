@@ -5,10 +5,10 @@ descartável para os testes que simulam a constraint por-imóvel de produção.
 Nenhuma credencial fica no arquivo — tudo vem de variáveis de ambiente com
 defaults não sensíveis.
 
-Como rodar com o container Postgres local (``cadeia419-pg``, porta 55432)::
+Como rodar com um container Postgres local::
 
-    POSTGRES_PASSWORD=postgres POSTGRES_PORT=55432 \\
-    venv/bin/python manage.py test \\
+    POSTGRES_PASSWORD=<senha> POSTGRES_PORT=<porta> \\
+    python manage.py test \\
         dominial.tests.test_issue_419_concorrencia_postgres \\
         --settings=cadeia_dominial.settings_postgres_test
 
