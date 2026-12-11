@@ -543,6 +543,14 @@ gpt-6-sol xhigh: rodada 1 REJEITA, 6 MUST-FIX incorporados na v2 aprovada).
 1. **#113** constraint de identidade de documento + relatório de cartórios
    suspeitos *(usa saída do #110/R3)*
 2. **#135** cartório 3574 (Tabelionato de Prado) fase 2 *(depende #113)*
+3. **#419** identidade documental global — reaproveitamento no cadastro da
+   matrícula atual + guarda de exclusão de documento referenciado.
+   **PR A concluído** (PR #429, squash `36ed7903`, 11/12/2026).
+   Restam: **PR B** (centralizar a criação nas demais rotas: card, origem,
+   árvore, documento manual, OCR/migração), **PR C** (UX restante, incluindo
+   #330 — referência cross-TI visível como "restrita") e **PR D** (constraint
+   global + migration, após saneamento do homolog, que tem 6 grupos
+   duplicados; produção está com 0). Issue permanece aberta.
 
 ## R6 — Multi-cadeia + navegação (~1 semana)
 
