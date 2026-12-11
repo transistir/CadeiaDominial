@@ -15,20 +15,17 @@ from ..managers import (
 )
 from ..models import Documento, DocumentoImportado, Imovel, UserImovel
 from ..services.cache_service import CacheService
-from ..services.documento_identidade_service import DocumentoIdentidadeService
+from ..services.documento_identidade_service import (
+    DocumentoIdentidadeService,
+    IdentidadeAmbiguaError,
+    IdentidadeForaDoEscopoError,
+)
 from ..utils.documento_identidade_utils import (
     PREFIXOS_POR_TIPO,
     DocumentoIdentidade,
+    normalizar_numero_documento,
 )
 from ..utils.identidade_lock import travar_identidade
-
-# D1/D3 (#132): mensagem genérica para identidade registral existente FORA do
-# escopo do usuário — sem IDs, números, imóveis ou TIs (não vaza existência).
-ERRO_IDENTIDADE_EM_OUTRO_ESCOPO = (
-    'Já existe um documento com esta identidade registral em outro escopo '
-    'de acesso. Solicite ao administrador.'
-)
-
 
 class LancamentoDocumentoService:
     """
@@ -111,26 +108,22 @@ class LancamentoDocumentoService:
             ValueError: número inválido (vazio, prefixo contraditório ou só
                 prefixo). Sobe sem captura.
         """
-        documento, _criado = LancamentoDocumentoService._obter_ou_criar_documento(
-            imovel, tipo, numero, cartorio, user=user,
-            documentos_queryset=documentos_queryset,
-            adotar_como_matricula_atual=adotar_como_matricula_atual,
-            dados_criacao=dados_criacao,
-        )
-        return documento
+        try:
+            return LancamentoDocumentoService._obter_ou_criar_documento(imovel, tipo, numero, cartorio, user=user, documentos_queryset=documentos_queryset, adotar_como_matricula_atual=adotar_como_matricula_atual, dados_criacao=dados_criacao)
+        except (IdentidadeAmbiguaError, IdentidadeForaDoEscopoError) as exc_identidade:
+            raise ValidationError(*exc_identidade.args)
 
     @staticmethod
     def _obter_ou_criar_documento(
         imovel, tipo, numero, cartorio, *, user=None,
         documentos_queryset=None, adotar_como_matricula_atual=False,
-        dados_criacao=None,
+        dados_criacao=None, criar=None, retornar_criado=False,
     ):
-        """Implementação do primitivo: resolve uma única vez e informa se criou.
+        """Núcleo: resolve + trava + checa escopo + cria + retry (#419, PR B).
 
-        Igual a ``obter_ou_criar_documento``, mas devolve ``(documento,
-        criado)``: ``criado`` é ``True`` somente no caminho de criação
-        efetiva; ``False`` em encontrado/adotado/reaproveitado (inclusive no
-        retry de ``IntegrityError``).
+        ``criar`` injeta a criação (default ``_criar_documento``);
+        ``retornar_criado`` devolve ``(documento, criado)``. Levanta
+        ``IdentidadeAmbiguaError``/``IdentidadeForaDoEscopoError``.
         """
         from ..models import DocumentoTipo
 
@@ -144,78 +137,46 @@ class LancamentoDocumentoService:
         tipo_obj = DocumentoTipo.objects.get_or_create(tipo=tipo)[0]
         rotulo = tipo_obj.get_tipo_display()
 
-        escopo = LancamentoDocumentoService._resolver_escopo(
-            user=user, documentos_queryset=documentos_queryset,
-        )
+        if criar is None:
+            criar = LancamentoDocumentoService._criar_documento
+
+        escopo = LancamentoDocumentoService._resolver_escopo(user=user, documentos_queryset=documentos_queryset)
+
+        def _devolver(documento, criado):
+            return (documento, criado) if retornar_criado else documento
 
         with transaction.atomic():
             with travar_identidade(tipo, numero_normalizado, identidade.cartorio_id):
-                resultado = DocumentoIdentidadeService.resolver(
-                    identidade,
-                    queryset=escopo,
-                )
+                resultado = DocumentoIdentidadeService.resolver(identidade, queryset=escopo)
 
                 if resultado.status == 'ambiguo':
-                    raise ValidationError(
+                    raise IdentidadeAmbiguaError(
                         f'Existem {len(resultado.candidatos)} documentos com esta '
                         'identidade registral (tipo, número e cartório). A '
                         'operação foi interrompida para evitar ambiguidade.'
                     )
                 if resultado.status == 'encontrado':
                     if adotar_como_matricula_atual:
-                        return (
-                            LancamentoDocumentoService._adotar_documento_existente(
-                                resultado.documento, imovel, user,
-                                tipo, numero_normalizado, cartorio,
-                            ),
-                            False,
-                        )
+                        return _devolver(LancamentoDocumentoService._adotar_documento_existente(resultado.documento, imovel, user, tipo, numero_normalizado, cartorio), False)
                     # Compartilhamento: reaproveita SEM mover ``Documento.imovel``.
-                    return resultado.documento, False
+                    return _devolver(resultado.documento, False)
 
                 # nao_encontrado no escopo: "não existe" ou "existe FORA do
-                # escopo do usuário" (D1/D3 do #132). Sem a checagem booleana
-                # global, criaríamos uma cópia cross-TI que a constraint
-                # por-imóvel de produção aceita (mecanismo do bug #419).
-                if identidade_existe_fora_do_escopo(
-                    escopo,
-                    tipo=tipo,
-                    numero_normalizado=numero_normalizado,
-                    cartorio_id=identidade.cartorio_id,
-                ):
-                    raise ValidationError(ERRO_IDENTIDADE_EM_OUTRO_ESCOPO)
+                # escopo do usuário" (D1/D3 do #132).
+                if identidade_existe_fora_do_escopo(escopo, tipo=tipo, numero_normalizado=numero_normalizado, cartorio_id=identidade.cartorio_id):
+                    raise IdentidadeForaDoEscopoError()
 
                 try:
                     with transaction.atomic():
-                        return (
-                            LancamentoDocumentoService._criar_documento(
-                                imovel, tipo_obj, numero_documento, rotulo,
-                                cartorio=cartorio, dados_criacao=dados_criacao,
-                            ),
-                            True,
-                        )
+                        return _devolver(criar(imovel, tipo_obj, numero_documento, rotulo, cartorio, dados_criacao), True)
                 except IntegrityError:
-                    resultado = DocumentoIdentidadeService.resolver(
-                        identidade,
-                        queryset=escopo,
-                    )
+                    resultado = DocumentoIdentidadeService.resolver(identidade, queryset=escopo)
                     if resultado.status == 'encontrado':
                         if adotar_como_matricula_atual:
-                            return (
-                                LancamentoDocumentoService._adotar_documento_existente(
-                                    resultado.documento, imovel, user,
-                                    tipo, numero_normalizado, cartorio,
-                                ),
-                                False,
-                            )
-                        return resultado.documento, False
-                    if identidade_existe_fora_do_escopo(
-                        escopo,
-                        tipo=tipo,
-                        numero_normalizado=numero_normalizado,
-                        cartorio_id=identidade.cartorio_id,
-                    ):
-                        raise ValidationError(ERRO_IDENTIDADE_EM_OUTRO_ESCOPO)
+                            return _devolver(LancamentoDocumentoService._adotar_documento_existente(resultado.documento, imovel, user, tipo, numero_normalizado, cartorio), False)
+                        return _devolver(resultado.documento, False)
+                    if identidade_existe_fora_do_escopo(escopo, tipo=tipo, numero_normalizado=numero_normalizado, cartorio_id=identidade.cartorio_id):
+                        raise IdentidadeForaDoEscopoError()
                     raise ValidationError(
                         'Não foi possível criar o documento principal: a '
                         'identidade registral já está em uso.'
@@ -223,11 +184,14 @@ class LancamentoDocumentoService:
 
     @staticmethod
     def obter_ou_criar_documento_card(imovel, tipo, numero, cartorio, user):
-        """Card da cadeia: obtém/cria sem adoção e informa se reaproveitou (#419, PR B).
+        """Card da cadeia: obtém/cria e informa se reaproveitou (#419, PR B).
 
-        Devolve ``(documento, reaproveitado)``: o primitivo decide a
-        identidade (criar ou reaproveitar SEM mover ``Documento.imovel``);
-        ``reaproveitado`` serve apenas para a mensagem da view. Os campos de
+        Devolve ``(documento, reaproveitado)``. Quando a identidade do card é
+        a matrícula atual do imóvel (tipo + número normalizado + cartório do
+        imóvel), o card ADOTA pelo mecanismo do PR A — move
+        ``Documento.imovel`` e devolve ``reaproveitado=False`` (o imóvel
+        ganhou seu documento principal). Documento ancestral continua
+        reaproveitando SEM mover (``reaproveitado=True``). Os campos de
         criação do card (livro/folha/origem/observações) ficam aqui.
         """
         dados_criacao = {
@@ -240,11 +204,23 @@ class LancamentoDocumentoService:
                 f'dominial: {"primeiro documento (matrícula atual)" if numero == imovel.matricula else "documento subsequente (origem do início da matrícula)"}.'
             ),
         }
-        documento, criado = LancamentoDocumentoService._obter_ou_criar_documento(
-            imovel, tipo, numero, cartorio, user=user,
-            adotar_como_matricula_atual=False, dados_criacao=dados_criacao,
+        adotar_como_matricula_atual = (
+            tipo == imovel.tipo_documento_principal
+            and normalizar_numero_documento(numero, tipo) == imovel.matricula_normalizada
+            and cartorio.pk == imovel.cartorio_id
         )
-        return documento, not criado
+        try:
+            documento, criado = LancamentoDocumentoService._obter_ou_criar_documento(
+                imovel, tipo, numero, cartorio, user=user,
+                adotar_como_matricula_atual=adotar_como_matricula_atual,
+                dados_criacao=dados_criacao,
+                retornar_criado=True,
+            )
+        except IdentidadeAmbiguaError as exc_ambigua:
+            raise ValidationError(*exc_ambigua.args)
+        except IdentidadeForaDoEscopoError as exc_fora:
+            raise ValidationError(*exc_fora.args)
+        return documento, (not criado) and (not adotar_como_matricula_atual)
 
     @staticmethod
     def criar_documento_matricula_automatico(imovel, user=None, documentos_queryset=None):
@@ -312,6 +288,14 @@ class LancamentoDocumentoService:
     @staticmethod
     def _adotar_documento_existente(documento, imovel, user, tipo, numero_normalizado, cartorio):
         """Revalida sob trava e adota (ou recusa) o documento encontrado (#419)."""
+        # Adoção como matrícula atual exige o cartório do próprio imóvel
+        # (#419, PR B): a identidade da matrícula atual é (tipo, número,
+        # cartório do imóvel) — cartório diferente é violação de contrato,
+        # não "identidade mudou".
+        if cartorio.pk != imovel.cartorio_id:
+            raise ValidationError(
+                'A matrícula atual do imóvel deve usar o cartório do imóvel.'
+            )
         # Lock da linha + revalidação: sob a trava advisory nenhuma outra
         # transação de identidade pode ter mudado este documento, mas o
         # snapshot do resolvedor pode ser anterior à nossa trava.

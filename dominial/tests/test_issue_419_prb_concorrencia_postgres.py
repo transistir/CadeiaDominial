@@ -18,11 +18,11 @@ DIFERENTES (a constraint por-imóvel aceitaria as duas cópias).
 """
 
 import threading
-from unittest import skipUnless
+from unittest import mock, skipUnless
 
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
-from django.db import close_old_connections, connection, transaction
+from django.db import OperationalError, close_old_connections, connection, transaction
 from django.test import TransactionTestCase
 from django.utils import timezone
 
@@ -39,6 +39,7 @@ from dominial.models import (
 )
 from dominial.services.lancamento_documento_service import LancamentoDocumentoService
 from dominial.services.lancamento_origem_service import LancamentoOrigemService
+from dominial.utils.identidade_lock import travar_identidade
 
 OBTER_OU_CRIAR = LancamentoDocumentoService.obter_ou_criar_documento
 
@@ -342,3 +343,40 @@ class AmbiguidadePorImovelTest(_ConcorrenciaBase):
             )
 
         self.assertEqual(Documento.objects.count(), antes)
+
+
+@skipUnless(connection.vendor == 'postgresql', 'Savepoint por origem só faz sentido no Postgres.')
+class SavepointPorOrigemTest(_ConcorrenciaBase):
+    """Falha de uma origem no lote não derruba as demais; travas ordenadas."""
+
+    def setUp(self):
+        super().setUp()
+        tipo_matricula = DocumentoTipo.objects.get_or_create(tipo='matricula')[0]
+        self.doc_b = Documento.objects.create(imovel=self.imovel_b, tipo=tipo_matricula, numero='M999', data=timezone.localdate(), data_presumida=True, cartorio=self.cartorio)
+        tipo_inicio = LancamentoTipo.objects.get_or_create(tipo='inicio_matricula')[0]
+        self.lancamento = Lancamento.objects.create(documento=self.doc_b, tipo=tipo_inicio, data=timezone.localdate(), origem='', cartorio_origem=self.cartorio, eh_inicio_matricula=True)
+
+    def test_falha_no_meio_nao_derruba_demais_e_travas_ordenadas(self):
+        # Ordem NÃO canônica do POST: prova que travar_identidades ordena.
+        ordem_travas = []
+        real_travar = travar_identidade
+        chamadas = {'n': 0}
+        real_get_or_create = DocumentoTipo.objects.get_or_create
+
+        def get_or_create_falha_segunda(**kwargs):
+            chamadas['n'] += 1
+            if chamadas['n'] == 2:
+                raise OperationalError('falha simulada na segunda origem')
+            return real_get_or_create(**kwargs)
+
+        def travar_registrando(tipo, numero_normalizado, cartorio_id):
+            ordem_travas.append((tipo, numero_normalizado, cartorio_id))
+            return real_travar(tipo, numero_normalizado, cartorio_id)
+
+        with mock.patch.object(DocumentoTipo.objects, 'get_or_create', side_effect=get_or_create_falha_segunda), mock.patch('dominial.utils.identidade_lock.travar_identidade', side_effect=travar_registrando):
+            mensagem = LancamentoOrigemService.processar_origens_automaticas(self.lancamento, 'M300; M100; M200', self.imovel_b, documentos_queryset=Documento.objects.all())
+
+        self.assertEqual(Documento.objects.filter(numero_normalizado__in=['300', '200'], cartorio_id=self.cartorio.id).count(), 2)
+        self.assertFalse(Documento.objects.filter(numero_normalizado='100', cartorio_id=self.cartorio.id).exists())
+        self.assertIn('1 não puderam ser vinculadas', mensagem or '')
+        self.assertEqual(ordem_travas, [('matricula', '100', self.cartorio.pk), ('matricula', '200', self.cartorio.pk), ('matricula', '300', self.cartorio.pk)])

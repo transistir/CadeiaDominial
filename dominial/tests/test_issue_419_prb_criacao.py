@@ -19,6 +19,7 @@ from dominial.models import (
     Cartorios,
     Documento,
     DocumentoDigital,
+    Imovel,
     Lancamento,
 )
 from dominial.services.lancamento_documento_service import LancamentoDocumentoService
@@ -239,4 +240,38 @@ class OrigemReaproveitaIdentidadeTest(Issue419Fixture, TestCase):
             DocumentoDigital.objects.filter(
                 pk=self.digital.pk, documento_id=self.doc_m200.pk,
             ).exists(),
+        )
+
+
+@override_settings(MEDIA_ROOT='/tmp/issue-419-prb-media/')
+class CardAdotaMatriculaAtualTest(Issue419Fixture, TestCase):
+    """Card da matrícula atual: ADOTA o documento (move) e reaproveitado=False."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        atribuir_tis(cls.user, cls.tis1)
+
+    def test_card_da_matricula_atual_adota_em_vez_de_reaproveitar(self):
+        # O ancestral M200 (imóvel A) é a matrícula atual do imóvel B
+        # (matrícula 200). O card deve ADOTAR (mover ``Documento.imovel``)
+        # e informar ``reaproveitado=False`` (o imóvel ganhou seu principal).
+        imovel_a, _, doc_m200 = self.criar_cadeia_a_com_ancestral_m200()
+        imovel_b = self.criar_imovel(self.tis1, '200', nome='Imóvel B')
+        imovel_b = Imovel.objects.get(pk=imovel_b.pk)  # matricula_normalizada (campo gerado)
+
+        documento, reaproveitado = LancamentoDocumentoService.obter_ou_criar_documento_card(
+            imovel_b, 'matricula', 'M200', self.cartorio, self.user,
+        )
+
+        self.assertFalse(reaproveitado)
+        self.assertEqual(documento.pk, doc_m200.pk)
+        doc_m200.refresh_from_db()
+        self.assertEqual(doc_m200.imovel_id, imovel_b.pk)
+        self.assertEqual(
+            Documento.objects.filter(
+                tipo__tipo='matricula', numero_normalizado='200',
+                cartorio_id=self.cartorio.id,
+            ).count(),
+            1,
         )

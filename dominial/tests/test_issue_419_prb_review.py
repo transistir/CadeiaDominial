@@ -14,6 +14,7 @@ from unittest import mock
 
 from django.contrib.messages import constants as message_constants
 from django.contrib.messages import get_messages
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
@@ -34,6 +35,7 @@ from dominial.services.documento_identidade_service import (
 from dominial.services.lancamento_documento_service import LancamentoDocumentoService
 from dominial.services.lancamento_origem_service import (
     LancamentoOrigemService,
+    OrigemInvalidaError,
     OrigemRestritaError,
 )
 from dominial.tests.issue_419_fixtures import Issue419Fixture, atribuir_tis
@@ -89,7 +91,10 @@ class OrigemPrefixoContraditorioTest(Issue419Fixture, TestCase):
     def test_prefixo_contraditorio_nao_cria(self):
         antes = Documento.objects.count()
 
-        with self.assertRaises(OrigemRestritaError):
+        with self.assertRaisesMessage(
+            OrigemInvalidaError,
+            'A origem "T888" tem prefixo incompatível com o tipo matrícula.',
+        ):
             LancamentoOrigemService._criar_documento_origem(
                 self.imovel_b, self.lancamento_b,
                 {'tipo': 'matricula', 'numero': 'T888'},
@@ -103,6 +108,43 @@ class OrigemPrefixoContraditorioTest(Issue419Fixture, TestCase):
                 numero_normalizado='888', cartorio_id=self.cartorio.id,
             ).exists(),
         )
+
+    def test_origem_mm777_rejeitado_sem_criar(self):
+        """MM777 normaliza para M777 e falha fechado no fluxo de origem."""
+        antes = Documento.objects.count()
+
+        with self.assertRaises(OrigemInvalidaError):
+            LancamentoOrigemService._criar_documento_origem(
+                self.imovel_b, self.lancamento_b,
+                {'tipo': 'matricula', 'numero': 'MM777'},
+                self.cartorio,
+                documentos_queryset=Documento.objects.all(),
+            )
+
+        self.assertEqual(Documento.objects.count(), antes)
+
+    def test_origem_prefixo_contraditorio_conta_como_falha(self):
+        """Contraditório contabilizado como falha, nunca como origem restrita."""
+        antes = Documento.objects.count()
+
+        LancamentoOrigemService.definir_mapeamento(
+            self.lancamento_b,
+            [{
+                'indice': 0,
+                'origem': 'T888',
+                'tipo_documento': 'matricula',
+                'cartorio_id': self.cartorio.pk,
+                'cartorio_nome': self.cartorio.nome,
+            }],
+        )
+        mensagem = LancamentoOrigemService.processar_origens_automaticas(
+            self.lancamento_b, 'T888', self.imovel_b,
+            documentos_queryset=Documento.objects.all(),
+        )
+
+        self.assertEqual(Documento.objects.count(), antes)
+        self.assertIn('não puderam ser vinculadas', mensagem or '')
+        self.assertNotIn('outra TI', mensagem or '')
 
 
 @override_settings(MEDIA_ROOT='/tmp/issue-419-prb-media/')
@@ -150,6 +192,14 @@ class CardCartorioCanonicoTest(Issue419Fixture, TestCase):
             tipo_documento='matricula', numero='M250', cartorio=self.cartorio_b,
         )
         return lancamento
+
+    def test_codigo_origem_apenas_prefixo_responde_400(self):
+        """Código só com prefixo (M) normaliza para vazio → 400, não 500."""
+        response = self.client.get(
+            self._url('M'), HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+        )
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertIn('não é válido', response.json()['error'])
 
     def test_cartorio_da_origem_estruturada_vence_o_legado(self):
         """Origem M250 estruturada em B: cria em B, nunca em A (cartório legado)."""
@@ -236,12 +286,52 @@ class RetryIntegrityErrorTest(Issue419Fixture, TestCase):
             documento, criado = LancamentoDocumentoService._obter_ou_criar_documento(
                 self.imovel_b, 'matricula', 'M200', self.cartorio,
                 user=self.user, adotar_como_matricula_atual=False,
+                retornar_criado=True,
             )
 
         self.assertFalse(criado)
         self.assertEqual(documento.pk, self.doc_m200.pk)
         self.doc_m200.refresh_from_db()
         self.assertEqual(self.doc_m200.imovel_id, self.imovel_a.pk)
+
+
+class AdocaoCartorioDiferenteTest(Issue419Fixture, TestCase):
+    """Adoção com cartório diferente do imóvel: recusa com mensagem clara."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        atribuir_tis(cls.user, cls.tis1)
+        cls.cartorio_b = Cartorios.objects.create(
+            nome='Cartório B 419', cns='CNS-419-B',
+            cidade='Cidade 419 B', estado='MS',
+        )
+
+    def test_adocao_com_cartorio_diferente_do_imovel_recusa(self):
+        from dominial.models import DocumentoTipo
+
+        tipo_matricula = DocumentoTipo.objects.get_or_create(tipo='matricula')[0]
+        imovel_a = self.criar_imovel(self.tis1, '100', nome='Imóvel A')
+        # Documento M200 no cartório B, em outro imóvel da mesma TI.
+        doc_m200 = Documento.objects.create(
+            imovel=imovel_a, tipo=tipo_matricula, numero='M200',
+            data=timezone.localdate(), cartorio=self.cartorio_b,
+        )
+        imovel_b = self.criar_imovel(self.tis1, '200', nome='Imóvel B')
+        antes = Documento.objects.count()
+
+        with self.assertRaisesMessage(
+            ValidationError,
+            'A matrícula atual do imóvel deve usar o cartório do imóvel.',
+        ):
+            OBTER_OU_CRIAR(
+                imovel_b, 'matricula', 'M200', self.cartorio_b,
+                user=self.user, adotar_como_matricula_atual=True,
+            )
+
+        self.assertEqual(Documento.objects.count(), antes)
+        doc_m200.refresh_from_db()
+        self.assertEqual(doc_m200.imovel_id, imovel_a.pk)
 
 
 @override_settings(MEDIA_ROOT='/tmp/issue-419-prb-media/')
