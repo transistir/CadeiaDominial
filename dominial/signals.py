@@ -20,11 +20,12 @@ logger = logging.getLogger(__name__)
 # tipos, para não vazar PII); o limite evita materializar referências em massa.
 LIMITE_REFERENCIAS_NA_EXCECAO = 20
 
-# Teto de candidatos textuais que a guarda confirma um a um em Python com o
-# leitor canônico. Acima dele não é possível confirmar todos: a guarda
-# bloqueia sem confirmar (bias-to-block) — nunca abre mão da proteção por
-# truncamento.
-LIMITE_CANDIDATOS_TEXTO = 200
+# Tamanho do lote de leitura dos candidatos textuais (``iterator`` com
+# ``prefetch_related`` carrega as origens estruturadas lote a lote). TODOS
+# os candidatos são percorridos e confirmados um a um com o leitor
+# canônico: o tamanho do lote não é teto — nenhum truncamento decide a
+# exclusão; o limite acima só amostra a exceção.
+TAMANHO_LOTE_CANDIDATOS_TEXTO = 200
 
 
 @receiver(post_save, sender=Lancamento)
@@ -126,7 +127,12 @@ def bloquear_exclusao_documento_referenciado(sender, instance, **kwargs):
         # O regex é só o pré-filtro barato no banco; a confirmação da
         # identidade completa (estrutura com precedência, tipo e cartório de
         # fato) é em Python, com o MESMO leitor usado pelo resolvedor.
-        candidatos = list(
+        # Todos os candidatos são percorridos em lotes (``iterator``): o
+        # tamanho do lote é só de leitura — a exceção carrega amostra, mas
+        # a decisão binária (bloquear/não bloquear) precisa de confirmação
+        # real de cada candidato.
+        alvo = (instance.tipo.tipo, instance.numero_normalizado, instance.cartorio_id)
+        candidatos = (
             Lancamento.objects
             .filter(origem__iregex=padrao)
             # Mesmo cartório: explícito no lançamento (cartorio_origem); sem
@@ -139,31 +145,25 @@ def bloquear_exclusao_documento_referenciado(sender, instance, **kwargs):
                 )
             )
             .exclude(documento__imovel_id__in=pular_imoveis)
-            .select_related('documento', 'cartorio_origem')
+            # documento__cartorio: o fallback textual lê o cartório do
+            # documento do lançamento — sem ele, cada candidato sem
+            # cartorio_origem custa uma query (N+1).
+            .select_related('documento__cartorio', 'cartorio_origem')
             .prefetch_related(LancamentoOrigemLeituraService.prefetch_linhas())
-            .distinct()
-            .order_by('pk')[:LIMITE_CANDIDATOS_TEXTO + 1]
+            .order_by('pk')
         )
-        alvo = (instance.tipo.tipo, instance.numero_normalizado, instance.cartorio_id)
-        if len(candidatos) > LIMITE_CANDIDATOS_TEXTO:
-            # Mais candidatos do que o teto confirma em Python: conservador,
-            # bloqueia sem confirmar (bias-to-block).
-            confirmados = candidatos[:LIMITE_REFERENCIAS_NA_EXCECAO]
-        else:
-            confirmados = [
-                lancamento for lancamento in candidatos
-                if any(
-                    (
-                        origem.tipo_documento,
-                        origem.numero_normalizado,
-                        origem.cartorio_id,
-                    ) == alvo
-                    for origem in LancamentoOrigemLeituraService.obter_origens(
-                        lancamento
-                    )
-                )
-            ]
-        protegidos.extend(confirmados[:LIMITE_REFERENCIAS_NA_EXCECAO])
+        confirmados = []
+        for lancamento in candidatos.iterator(chunk_size=TAMANHO_LOTE_CANDIDATOS_TEXTO):
+            if any(
+                (o.tipo_documento, o.numero_normalizado, o.cartorio_id) == alvo
+                for o in LancamentoOrigemLeituraService.obter_origens(lancamento)
+            ):
+                confirmados.append(lancamento)
+                # A exceção só carrega amostra: confirmadas as referências
+                # de que ela precisa, parar de percorrer.
+                if len(confirmados) >= LIMITE_REFERENCIAS_NA_EXCECAO:
+                    break
+        protegidos.extend(confirmados)
 
     if not protegidos:
         return

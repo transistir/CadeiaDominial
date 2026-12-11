@@ -127,8 +127,9 @@ class ExclusaoComReferenciaExternaTest(Issue419Fixture, TestCase):
         )
         self._criar_origem_textual_externa('200')
 
+        doc_pk = doc_t200.pk
         doc_t200.delete()
-        self.assertFalse(Documento.objects.filter(pk=doc_t200.pk).exists())
+        self.assertFalse(Documento.objects.filter(pk=doc_pk).exists())
 
     def test_origem_textual_com_numero_mais_longo_nao_bloqueia(self):
         """Falso positivo do contains: a origem 'M2000' de outro imóvel não
@@ -175,8 +176,9 @@ class ExclusaoComReferenciaExternaTest(Issue419Fixture, TestCase):
         )
         Lancamento.objects.filter(pk=lancamento_c.pk).update(origem='M200')
 
+        doc_pk = self.doc_m200.pk
         self.doc_m200.delete()
-        self.assertFalse(Documento.objects.filter(pk=self.doc_m200.pk).exists())
+        self.assertFalse(Documento.objects.filter(pk=doc_pk).exists())
 
     def test_exclusao_funciona_apos_remover_a_referencia_externa(self):
         lancamento_c = self._criar_referencia_externa()
