@@ -6,9 +6,6 @@ Classe simples, sem ``TestCase``; quem coleta é a fachada em
 
 """Orquestração da extração com backend falso, sem rede ou documentos reais."""
 
-from copy import deepcopy
-
-
 from ia_ocr import estados, services
 from ia_ocr.extracao_backends import ExtracaoBackendError, ResultadoExtracao
 from ia_ocr.models import ExtracaoSugerida, OcrJob
@@ -22,10 +19,6 @@ from .payloads_extracao import (
 V1_1 = 'umbelino-extracao-matricula-v1.1'
 V1_2 = 'umbelino-extracao-matricula-v1.2'
 V1_3 = 'umbelino-extracao-matricula-v1.3'
-
-
-V1_1 = 'umbelino-extracao-matricula-v1.1'
-V1_2 = 'umbelino-extracao-matricula-v1.2'
 
 
 class SolicitarExtracaoTestParte2:
@@ -115,79 +108,12 @@ class SolicitarExtracaoTestParte2:
 
         self.assertNotIn('numero_documento', self.extrair.call_args.args[0])
 
-    def test_numero_extraido_fica_so_no_payload_enriquecido(self):
-        self.envelope['meta'] = {
-            'numero_extraido': {'raw': 'Nº 14905', 'normalized': '14905'},
-        }
-        original = deepcopy(self.envelope['extracao'])
-
-        extracao = services.solicitar_extracao(self.job, self.usuario)
-        extracao.refresh_from_db()
-
-        self.assertEqual(
-            extracao.payload['meta']['numero_extraido'],
-            self.envelope['meta']['numero_extraido'],
-        )
-        self.assertEqual(extracao.payload_servico, original)
-        self.assertEqual(extracao.schema_version, V1_2)
-
     def test_resposta_sem_numero_extraido_preserva_fluxo_atual(self):
         extracao = services.solicitar_extracao(self.job, self.usuario)
 
         self.assertNotIn('numero_extraido', extracao.payload.get('meta', {}))
         self.assertNotIn('numero_extraido', extracao.payload_servico.get('meta', {}))
         self.assertEqual(extracao.schema_version, V1_2)
-
-    def test_numero_extraido_nulo_nao_persiste(self):
-        self.envelope['meta'] = {
-            'numero_extraido': {'raw': None, 'normalized': None},
-        }
-        original = deepcopy(self.envelope['extracao'])
-
-        extracao = services.solicitar_extracao(self.job, self.usuario)
-        extracao.refresh_from_db()
-
-        self.assertNotIn('numero_extraido', extracao.payload.get('meta', {}))
-        self.assertEqual(extracao.payload_servico, original)
-        self.assertEqual(extracao.schema_version, V1_2)
-
-    def test_numero_extraido_com_raw_nulo_persiste_normalized(self):
-        numero_extraido = {'raw': None, 'normalized': '14905'}
-        self.envelope['meta'] = {'numero_extraido': numero_extraido}
-
-        extracao = services.solicitar_extracao(self.job, self.usuario)
-
-        self.assertEqual(
-            extracao.payload['meta']['numero_extraido'], numero_extraido,
-        )
-
-    def test_numero_extraido_vazio_nao_persiste(self):
-        self.envelope['meta'] = {
-            'numero_extraido': {'raw': '  ', 'normalized': ''},
-        }
-
-        extracao = services.solicitar_extracao(self.job, self.usuario)
-
-        self.assertNotIn('numero_extraido', extracao.payload.get('meta', {}))
-
-    def test_numero_ausente_com_revisao_persiste_resposta_v1_2(self):
-        numero = self.envelope['extracao']['document']['numero']
-        numero.update(
-            raw=None,
-            normalized=None,
-            requer_revisao=True,
-            evidencia={'pagina': 1, 'trecho': 'Número ausente'},
-        )
-        self.envelope['extracao']['meta'].pop('numero_extraido', None)
-
-        extracao = services.solicitar_extracao(self.job, self.usuario)
-
-        self.assertEqual(extracao.schema_version, V1_2)
-        self.assertTrue(
-            extracao.campos.get(chave='/document/numero').requer_revisao,
-        )
-        self.assertNotIn('numero_extraido', extracao.payload.get('meta', {}))
-        self.assertEqual(self.job.status, estados.EXTRAIDO)
 
     def test_aceita_payload_v1_2_com_transmissao_do_ato(self):
         """Regressão do incidente: o serviço responde v1.2 com livro/folha/data

@@ -20,7 +20,7 @@ versão em dois arquivos).
 - ``SCHEMA_VERSION_PEDIDO`` é a versão independente do pedido enviado ao
   serviço; o pedido pode avançar sem alterar os contratos de resposta.
 - Rollout de ``SCHEMA_VERSION_PEDIDO`` v1.3: implantar o ocr-service com o
-  #126 primeiro e o app depois; app v1.3 contra serviço v1.2 falha com 422,
+  #128 (adendo v1.3) primeiro e o app depois; app v1.3 contra serviço v1.2 falha com 422,
   sem fallback automático.
 - ``validar_payload`` escolhe o contrato pelo ``schema_version`` DO PAYLOAD:
   serviço antigo (v1.1) segue funcionando, novo (v1.2) é aceito, e versão
