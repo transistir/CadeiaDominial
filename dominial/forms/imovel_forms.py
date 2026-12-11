@@ -1,10 +1,12 @@
 from django import forms
 from django.db import transaction
-from ..models import Imovel, Cartorios
+from ..models import Documento, Imovel, Cartorios
+from ..services.documento_identidade_service import DocumentoIdentidadeService
 from ..services.imovel_documento_service import ImovelDocumentoService
+from ..services.lancamento_documento_service import LancamentoDocumentoService
 from ..utils.documento_identidade_utils import normalizar_numero_documento
 from ..utils.segregacao_utils import MENSAGEM_CARTORIO_SO_SUPERUSER
-from ..managers import usuario_ve_tudo
+from ..managers import documentos_for_user, usuario_ve_tudo
 
 
 class ImovelForm(forms.ModelForm):
@@ -104,6 +106,16 @@ class ImovelForm(forms.ModelForm):
                     f'cartório) no cartório "{cartorio.nome}".'
                 )
 
+            # Identidade de DOCUMENTO existente (#419): um documento com a
+            # mesma identidade registral pode já pertencer a outra cadeia.
+            # A criação avisa (o service adota o documento); a edição que
+            # muda a identidade para um documento de outro imóvel é recusada.
+            self.aviso_reaproveitamento = None
+            if not self.has_error('matricula'):
+                self._validar_documento_existente(
+                    matricula_normalizada, cartorio, tipo_documento_principal,
+                )
+
         # Sincronização de cartório com o documento principal (#210): só se
         # aplica à edição de um imóvel existente cujo cartório mudou.
         self.cartorio_mudou = False
@@ -129,6 +141,94 @@ class ImovelForm(forms.ModelForm):
                 ImovelDocumentoService.validar_troca_cartorio(self.instance, cartorio)
 
         return cleaned_data
+
+    def _escopo_documentos(self):
+        if self.user is not None:
+            return documentos_for_user(self.user)
+        return Documento.objects.all()
+
+    def _identidade_nao_mudou(self, tipo_documento_principal, matricula_normalizada, cartorio):
+        instance = self.instance
+        if not (instance and instance.pk):
+            return False
+        if (
+            instance.tipo_documento_principal != tipo_documento_principal
+            or instance.cartorio_id != cartorio.pk
+        ):
+            return False
+        try:
+            matricula_instancia = normalizar_numero_documento(
+                instance.matricula, instance.tipo_documento_principal,
+            )
+        except (TypeError, ValueError):
+            return False
+        return matricula_instancia == matricula_normalizada
+
+    def _validar_documento_existente(
+        self, matricula_normalizada, cartorio, tipo_documento_principal,
+    ):
+        """#419: compara a identidade informada com documentos existentes.
+
+        Criação: documento ancestral de outra cadeia não bloqueia — só expõe
+        ``aviso_reaproveitamento`` (o service adota o documento). Documento
+        que é matrícula atual de outro imóvel, ou identidade ambígua, bloqueia.
+        Edição: bloqueia quando a identidade MUDOU para um documento de outro
+        imóvel (ou ambígua); sem mudança de identidade, não bloqueia (#212).
+        """
+        resultado = DocumentoIdentidadeService.resolver_por_dados(
+            tipo=tipo_documento_principal,
+            numero=matricula_normalizada,
+            cartorio_id=cartorio.pk,
+            queryset=self._escopo_documentos(),
+        )
+        if resultado.status == 'nao_encontrado':
+            return
+
+        if resultado.status == 'ambiguo':
+            if not self._identidade_nao_mudou(
+                tipo_documento_principal, matricula_normalizada, cartorio,
+            ):
+                self.add_error(
+                    'matricula',
+                    f'Existem {len(resultado.candidatos)} documentos com esta '
+                    'identidade registral (tipo, matrícula e cartório); não é '
+                    'possível salvar com essa ambiguidade.',
+                )
+            return
+
+        documento = resultado.documento
+        eh_criacao = not (self.instance and self.instance.pk)
+        identidade_nao_mudou = self._identidade_nao_mudou(
+            tipo_documento_principal, matricula_normalizada, cartorio,
+        )
+
+        if eh_criacao:
+            if LancamentoDocumentoService._eh_matricula_atual_do_imovel(documento):
+                self.add_error(
+                    'matricula',
+                    'Já existe um imóvel com esta matrícula/documento.',
+                )
+                return
+            total_lancamentos = documento.lancamentos.count()
+            plural = '' if total_lancamentos == 1 else 's'
+            self.aviso_reaproveitamento = (
+                f'O documento {documento.numero} já existe na cadeia do imóvel '
+                f'"{documento.imovel.nome}" e será reaproveitado com '
+                f'{total_lancamentos} lançamento{plural}.'
+            )
+            return
+
+        # Edição: só bloqueia quando a identidade mudou para um documento
+        # que pertence a outro imóvel (sem mudança, não piora #212).
+        if identidade_nao_mudou:
+            return
+        if documento.imovel_id != self.instance.pk:
+            self.add_error(
+                'matricula',
+                f'O documento {documento.numero} já pertence ao imóvel '
+                f'"{documento.imovel.nome}"; não é possível adotar esta '
+                'identidade de documento para este imóvel.',
+            )
 
     def save(self, commit=True):
         # `save(commit=False)` seguido de um save manual do `instance` PULA

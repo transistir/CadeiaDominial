@@ -83,18 +83,26 @@ def imovel_form(request, tis_id, imovel_id=None):
                             )
                         )
                     
-                    # Criar automaticamente o documento principal para o imóvel (#230)
+                    # Criar automaticamente o documento principal para o imóvel
+                    # (#230); com identidade já existente, o serviço adota o
+                    # documento em vez de duplicá-lo (#419).
                     if imovel_id is None:  # Apenas para novos imóveis
-                        documento_principal = LancamentoDocumentoService.criar_documento_matricula_automatico(imovel)
-                
+                        documento_principal = LancamentoDocumentoService.criar_documento_matricula_automatico(
+                            imovel, user=request.user,
+                        )
+
                 # Mensagens após o commit
                 if imovel_id is None:
                     rotulo = documento_principal.tipo.get_tipo_display().lower()
                     messages.info(
                         request,
-                        f'Documento de {rotulo} "{documento_principal.numero}" criado automaticamente.',
+                        f'Documento de {rotulo} "{documento_principal.numero}" vinculado ao imóvel.',
                     )
-                
+
+                aviso_reaproveitamento = getattr(form, 'aviso_reaproveitamento', None)
+                if aviso_reaproveitamento:
+                    messages.warning(request, aviso_reaproveitamento)
+
                 if aviso_sincronizacao:
                     messages.warning(request, aviso_sincronizacao)
                 
