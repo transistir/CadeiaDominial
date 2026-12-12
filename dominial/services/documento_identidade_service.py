@@ -10,6 +10,24 @@ from ..utils.documento_identidade_utils import (
 )
 
 
+# D1/D3 (#132): mensagem genérica para identidade registral existente FORA do
+# escopo do usuário — sem IDs, números, imóveis ou TIs (não vaza existência).
+ERRO_IDENTIDADE_EM_OUTRO_ESCOPO = (
+    'Já existe um documento com esta identidade registral em outro escopo '
+    'de acesso. Solicite ao administrador.'
+)
+
+
+class IdentidadeAmbiguaError(Exception):
+    """A identidade registral casa com mais de um documento no escopo (#419)."""
+
+
+class IdentidadeForaDoEscopoError(Exception):
+    """D1/D3 (#132): a identidade existe FORA do escopo do usuário."""
+    def __init__(self):
+        super().__init__(ERRO_IDENTIDADE_EM_OUTRO_ESCOPO)
+
+
 StatusResolucao = Literal['nao_encontrado', 'encontrado', 'ambiguo']
 
 

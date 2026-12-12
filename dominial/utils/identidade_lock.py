@@ -13,15 +13,13 @@ bancos (SQLite etc.) é um no-op — a serialização local vem do próprio
 DEVE ser usado dentro de ``transaction.atomic()`` (``pg_advisory_xact_lock``
 é uma trava de transação; fora de transação ela se solta imediatamente).
 
-GARANTIA PARCIAL (#419): hoje só
-``LancamentoDocumentoService.criar_documento_matricula_automatico`` usa a
-trava — os demais caminhos de criação/resolução de documento com identidade
-registral são do PR B e a constraint global de identidade é do PR D. Até
-esses existirem, a serialização aqui não cobre todas as corridas do banco.
+GARANTIA PARCIAL (#419): o PR B estende a trava ao card da cadeia
+(``obter_ou_criar_documento``) e ao fluxo de origem do lançamento
+(``_criar_documento_origem``). A constraint global de identidade é do PR D.
 """
 
 import hashlib
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 
 from django.db import connection
 
@@ -47,3 +45,36 @@ def travar_identidade(tipo, numero_normalizado, cartorio_id):
     with connection.cursor() as cursor:
         cursor.execute('SELECT pg_advisory_xact_lock(%s)', [chave])
     yield
+
+
+@contextmanager
+def travar_identidades(identidades):
+    """Adquire as travas de várias identidades em ordem canônica.
+
+    Ordena por ``(tipo, numero_normalizado, cartorio_id)`` para que dois
+    chamadores concorrentes com conjuntos de origens em ordens opostas
+    adquiram as travas na MESMA ordem — eliminando o deadlock entre
+    lançamentos cujas origens se invertem (ex.: ``A;B`` vs ``B;A``, #419).
+
+    Fora do Postgres é no-op (cada ``travar_identidade`` já o é). As travas
+    internas dos chamadores são reentrantes: readquirir a mesma identidade
+    dentro da mesma transação não bloqueia.
+    """
+    ordenadas = sorted(
+        identidades,
+        key=lambda identidade: (
+            identidade.tipo,
+            identidade.numero_normalizado,
+            identidade.cartorio_id,
+        ),
+    )
+    with ExitStack() as stack:
+        for identidade in ordenadas:
+            stack.enter_context(
+                travar_identidade(
+                    identidade.tipo,
+                    identidade.numero_normalizado,
+                    identidade.cartorio_id,
+                )
+            )
+        yield

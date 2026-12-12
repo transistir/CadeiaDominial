@@ -58,6 +58,7 @@ from .managers import (
     usuario_tem_ti_inteira,
     usuario_ve_tudo,
 )
+from .admin_identidade_guard import IdentidadeGuardAdminMixin
 from .utils.segregacao_utils import MENSAGEM_TI_SEM_ACESSO
 
 logger = logging.getLogger(__name__)
@@ -1792,7 +1793,7 @@ class ImovelAdmin(AtribuicaoAuditoriaMixin, admin.ModelAdmin):
         return super().change_view(request, object_id, form_url, extra_context)
 
 @admin.register(Documento)
-class DocumentoAdmin(admin.ModelAdmin):
+class DocumentoAdmin(IdentidadeGuardAdminMixin, admin.ModelAdmin):
     list_display = ['numero', 'tipo', 'data', 'cartorio', 'imovel', 'livro', 'folha', 'contagem_lancamentos']
     list_filter = ['tipo', 'data', NumeroDocumentoFilter]
     search_fields = ['numero', 'cartorio__nome', 'imovel__matricula', 'imovel__terra_indigena_id__nome']
@@ -1848,11 +1849,10 @@ class DocumentoAdmin(admin.ModelAdmin):
                 )
                 return  # Não salvar a mudança
         
-        # Se chegou aqui, pode salvar normalmente
-        super().save_model(request, obj, form, change)
-        
-        # Se mudou o cartório e não tem lançamentos, registrar a mudança
-        if change and 'cartorio' in form.changed_data and not obj.lancamentos.exists():
+        # Se chegou aqui, pode salvar normalmente — sob a guarda do mixin.
+        self._salvar_sob_guarda_de_identidade(request, obj, form, change)
+        # Se mudou o cartório sem lançamentos, registrar — salvo recusa da guarda (r8)
+        if change and 'cartorio' in form.changed_data and not obj.lancamentos.exists() and not self._recusa_da_guarda(request):
             from django.contrib import messages
             messages.success(
                 request, 
