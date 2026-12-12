@@ -19,6 +19,11 @@ Cobre os P2 da revisão do Codex sobre ``fbbe88d1``:
   antes de qualquer gravação termina com 1 documento e erro amigável (sem
   threads — a validação "já feita" da segunda requisição é simulada
   neutralizando ``Documento.clean``).
+- **Correção r7 (achado do Codex em ``ecf193b8``)**: a recusa da guarda não
+  pode virar sucesso — ``log_addition``/``log_change`` não gravam ``LogEntry``
+  e ``response_add``/``response_change`` devolvem o usuário ao formulário
+  (add → URL de add; change → URL de change do objeto), sem mensagem
+  "added/changed successfully".
 
 Observação sobre o banco de teste: nas migrations a constraint de identidade
 é GLOBAL (tripla), então a duplicata legada dos testes só existe depois de
@@ -29,6 +34,7 @@ aceita a cópia — é exatamente o estado que estes testes simulam).
 from unittest import mock
 
 from django.apps import apps
+from django.contrib.admin.models import LogEntry
 from django.contrib.auth.models import User
 from django.contrib.messages import get_messages
 from django.db import connection
@@ -158,6 +164,70 @@ class RevalidacaoNaGravacaoTest(AdminIdentidadeBase):
 
         self.assertEqual(Documento.objects.count(), antes)
         self.assertIn(ERRO_DUPLICATA, self._mensagens(response))
+
+
+class RecusaSemSucessoNemLogEntryTest(AdminIdentidadeBase):
+    """Correção r7: recusa da guarda não vira sucesso nem LogEntry.
+
+    ``messages.error`` + ``return`` dentro de ``save_model`` não encerram o
+    fluxo do admin: o Django seguia para ``log_addition``/``log_change`` e
+    ``response_add``/``response_change``, gravando ``LogEntry`` com
+    ``object_id=None``, mostrando "was added successfully" e redirecionando
+    para a changelist (evidência ``repro-logentry.out``). A recusa tem de
+    devolver o usuário ao formulário, com o erro e sem log de auditoria.
+    """
+
+    def test_add_recusado_nao_gera_log_nem_mensagem_de_sucesso(self):
+        # Primeira gravação da identidade já existe (simula a corrida vencida
+        # antes): criada por ORM para que o POST recusado seja a ÚNICA
+        # request deste client — o storage de messages é persistente entre
+        # requests e o sucesso de um POST anterior vazaria na leitura.
+        self.criar_documento_principal(self.imovel_a, '800')
+        antes_documentos = Documento.objects.count()
+        antes_logs = LogEntry.objects.count()
+
+        with mock.patch.object(Documento, 'clean'):
+            response = self.client.post(
+                reverse('admin:dominial_documento_add'),
+                self._dados(self.imovel_b, numero='M800'),
+            )
+
+        self.assertEqual(response.status_code, 302, response.content)
+        self.assertEqual(
+            response['Location'], reverse('admin:dominial_documento_add'),
+            'recusa no add tem de voltar ao formulário de add',
+        )
+        self.assertEqual(Documento.objects.count(), antes_documentos)
+        self.assertEqual(LogEntry.objects.count(), antes_logs)
+        mensagens = self._mensagens(response)
+        self.assertIn(ERRO_DUPLICATA, mensagens)
+        self.assertNotIn('added successfully', mensagens)
+
+    def test_edicao_recusada_nao_gera_log_nem_mensagem_de_sucesso(self):
+        doc_m700 = self.criar_documento_principal(self.imovel_b, '700')
+        antes_documentos = Documento.objects.count()
+        antes_logs = LogEntry.objects.count()
+
+        with mock.patch.object(Documento, 'clean'):
+            response = self.client.post(
+                reverse('admin:dominial_documento_change', args=[doc_m700.pk]),
+                self._dados(self.imovel_b, numero='M200'),
+            )
+
+        self.assertEqual(response.status_code, 302, response.content)
+        self.assertEqual(
+            response['Location'],
+            reverse('admin:dominial_documento_change', args=[doc_m700.pk]),
+            'recusa no change tem de voltar ao formulário do próprio objeto',
+        )
+        self.assertEqual(Documento.objects.count(), antes_documentos)
+        self.assertEqual(LogEntry.objects.count(), antes_logs)
+        mensagens = self._mensagens(response)
+        self.assertIn(ERRO_DUPLICATA, mensagens)
+        self.assertNotIn('successfully', mensagens)
+        doc_m700.refresh_from_db()
+        self.assertEqual(doc_m700.numero, 'M700')
+        self.assertEqual(doc_m700.numero_normalizado, '700')
 
 
 @override_settings(MEDIA_ROOT='/tmp/issue-419-prb-media/')
