@@ -1851,8 +1851,8 @@ class DocumentoAdmin(IdentidadeGuardAdminMixin, admin.ModelAdmin):
         
         # Se chegou aqui, pode salvar normalmente — sob a guarda do mixin.
         self._salvar_sob_guarda_de_identidade(request, obj, form, change)
-        # Se mudou o cartório e não tem lançamentos, registrar a mudança
-        if change and 'cartorio' in form.changed_data and not obj.lancamentos.exists():
+        # Se mudou o cartório sem lançamentos, registrar — salvo recusa da guarda (r8)
+        if change and 'cartorio' in form.changed_data and not obj.lancamentos.exists() and not self._recusa_da_guarda(request):
             from django.contrib import messages
             messages.success(
                 request, 

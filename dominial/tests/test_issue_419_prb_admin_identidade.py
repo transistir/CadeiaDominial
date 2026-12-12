@@ -34,6 +34,7 @@ aceita a cópia — é exatamente o estado que estes testes simulam).
 from unittest import mock
 
 from django.apps import apps
+from django.contrib import messages
 from django.contrib.admin.models import LogEntry
 from django.contrib.auth.models import User
 from django.contrib.messages import get_messages
@@ -89,6 +90,13 @@ class AdminIdentidadeBase(Issue419Fixture, TestCase):
 
     def _mensagens(self, response):
         return ' | '.join(str(m) for m in get_messages(response.wsgi_request))
+
+    def _mensagens_de_sucesso(self, response):
+        """Mensagens por NÍVEL (SUCCESS) — a de cartório é em português."""
+        return [
+            str(m) for m in get_messages(response.wsgi_request)
+            if m.level == messages.SUCCESS
+        ]
 
 
 class PrefixoContraditorioTest(AdminIdentidadeBase):
@@ -202,6 +210,50 @@ class RecusaSemSucessoNemLogEntryTest(AdminIdentidadeBase):
         mensagens = self._mensagens(response)
         self.assertIn(ERRO_DUPLICATA, mensagens)
         self.assertNotIn('added successfully', mensagens)
+        self.assertEqual(
+            self._mensagens_de_sucesso(response), [],
+            'add recusado não pode emitir mensagem de sucesso',
+        )
+
+    def test_edicao_sem_lancamentos_trocando_cartorio_recusada_sem_sucesso(self):
+        """r8: recusa por troca de cartório para identidade existente.
+        Documento SEM lançamentos, ``clean`` neutralizado (corrida): o
+        sucesso de "Cartório … alterado" não pode acompanhar o erro
+        (checado por NÍVEL, não por texto).
+        """
+        cartorio_b = Cartorios.objects.create(
+            nome='Cartório B troca', cns='CNS-B-TROCA',
+            cidade='Cidade B troca', estado='MS',
+        )
+        doc_m700 = Documento.objects.create(
+            imovel=self.imovel_b, tipo=self.doc_m200.tipo,
+            numero='M700', data=timezone.localdate(),
+            cartorio=cartorio_b, livro='0', folha='0',
+        )
+        url_change = reverse('admin:dominial_documento_change', args=[doc_m700.pk])
+        antes_documentos = Documento.objects.count()
+        antes_logs = LogEntry.objects.count()
+
+        with mock.patch.object(Documento, 'clean'):
+            response = self.client.post(
+                url_change, self._dados(self.imovel_b, numero='M200'),
+            )
+
+        self.assertEqual(response.status_code, 302, response.content)
+        self.assertEqual(
+            response['Location'], url_change,
+            'recusa no change tem de voltar ao formulário do próprio objeto',
+        )
+        self.assertEqual(Documento.objects.count(), antes_documentos)
+        self.assertEqual(LogEntry.objects.count(), antes_logs)
+        self.assertIn(ERRO_DUPLICATA, self._mensagens(response))
+        self.assertEqual(
+            self._mensagens_de_sucesso(response), [],
+            'recusa da guarda não pode emitir mensagem de sucesso',
+        )
+        doc_m700.refresh_from_db()
+        self.assertEqual(doc_m700.numero, 'M700')
+        self.assertEqual(doc_m700.cartorio_id, cartorio_b.pk)
 
     def test_edicao_recusada_nao_gera_log_nem_mensagem_de_sucesso(self):
         doc_m700 = self.criar_documento_principal(self.imovel_b, '700')
