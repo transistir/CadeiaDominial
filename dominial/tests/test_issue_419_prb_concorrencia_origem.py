@@ -5,35 +5,23 @@ Rode com::
     python manage.py test dominial.tests.test_issue_419_prb_concorrencia_origem \\
         --settings=cadeia_dominial.settings_postgres_test
 
-Prova, de forma determinística, que a TRAVA advisory (e não a constraint
-por-imóvel) é o que impede a duplicidade quando duas threads processam a
-MESMA identidade de origem em imóveis DISTINTOS.
-
-Dois testes:
-
-- ``OrigemSemTravaTest`` (RED): a trava é neutralizada (no-op) e a barreira
-  fica DENTRO de ``DocumentoIdentidadeService.resolver``, DEPOIS da resolução
-  real. Cada thread resolve ``nao_encontrado`` e SÓ ENTÃO espera a outra antes
-  de criar. Isso força a corrida que o bug exige: sem a trava, as duas criam
-  cópias — 2 documentos. Barreira com timeout, threads daemon e checagem de
-  threads vivas ao final: worker perdida vira FALHA, nunca hang.
-
-- ``OrigemComTravaTest``: a trava é observada de DENTRO — ``mock.patch`` de
-  ``dominial.services.lancamento_documento_service.travar_identidade`` com um
-  wrapper que DELEGA à trava real e registra, por thread, tentativa →
-  aquisição → liberação, marcando ``concorrencia`` se em qualquer momento
-  houver mais de um thread dentro da seção crítica. A thread que adquire
-  primeiro só prossegue depois de observar BLOQUEIO EFETIVO da outra: numa
-  conexão SEPARADA, consulta ``pg_locks`` até existir backend esperando
-  trava advisory (``NOT granted``) — tentativa REGISTRADA não basta, B pode
-  ser suspensa antes de entrar na trava (timeout de 10 s sem waiter:
-  estourou, o teste falha — nunca sucesso). Sem barreira no ``resolver`` e
-  sem sleep fixo. Com a trava real: 1 documento, EXATAMENTE uma thread
-  resolve ``nao_encontrado``, ``concorrencia`` nunca acontece e a segunda
-  aquisição é posterior à liberação da primeira. Neutralizar a trava faz o
-  teste falhar em QUALQUER escalonamento — B atrasada, suspensa após a
-  tentativa ou desscheduled (ganchos ``atraso_por_thread`` /
-  ``pausa_pos_tentativa``, exclusivos da prova de mutação externa).
+- ``OrigemSemTravaTest`` (RED): trava neutralizada (no-op) e barreira DENTRO
+  de ``DocumentoIdentidadeService.resolver``, DEPOIS da resolução real: cada
+  thread resolve ``nao_encontrado`` e SÓ ENTÃO espera a outra antes de criar
+  — sem a trava, as duas criam cópias (2 documentos). Barreira com timeout,
+  threads daemon: worker perdida vira FALHA, nunca hang.
+- ``OrigemComTravaTest``: wrapper que DELEGA à trava real e registra, por
+  thread, tentativa → aquisição → liberação, marcando ``concorrencia`` com
+  mais de um thread na seção crítica. Quem adquire primeiro só prossegue
+  depois de observar BLOQUEIO EFETIVO da outra: conexão SEPARADA consulta
+  ``pg_locks`` até o backend DA OUTRA THREAD (pid registrado ANTES da
+  trava, via ``get_backend_pid``) esperar trava advisory (``NOT granted``)
+  NESTE banco — o filtro ``l.pid`` + ``l.database`` rejeita waiter de outro
+  pid/chave/banco (P2 do Codex). Timeout de 10 s sem waiter: falha — nunca
+  sucesso. Com a trava real: 1 documento, EXATAMENTE uma thread resolve
+  ``nao_encontrado``, segunda aquisição após a primeira liberação.
+  Neutralizar a trava falha em QUALQUER escalonamento — B atrasada, suspensa
+  após a tentativa ou waiter externo (ganchos exclusivos da mutação externa).
 """
 
 import itertools
@@ -62,11 +50,9 @@ from dominial.tests.test_issue_419_prb_concorrencia_postgres import _Concorrenci
 
 @contextmanager
 def _trava_noop(*_args, **_kwargs):
-    """Simula a ausência da trava advisory no teste RED do fluxo de origem.
-
-    O caminho ``_criar_documento_origem`` delega a ``_obter_ou_criar_documento``,
-    que adquire ``travar_identidade`` (singular) — única trava deste fluxo.
-    """
+    """Trava ausente no RED do fluxo de origem: ``_criar_documento_origem``
+    delega a ``_obter_ou_criar_documento``, que adquire ``travar_identidade``
+    (singular) — única trava deste fluxo."""
     yield
 
 
@@ -107,9 +93,8 @@ class _OrigemConcorrenciaBase(_ConcorrenciaBase):
             cartorio = Cartorios.objects.get(pk=self.cartorio.pk)
             if start_gate is not None:
                 start_gate.wait()  # start gate, sem timeout
-            # Gancho EXCLUSIVO da prova de mutação externa (atrasar a thread
-            # B para reproduzir o falso PASS da rodada 6). Ninguém define
-            # ``atraso_por_thread`` na suíte — nenhum sleep fixo nos testes.
+            # Gancho EXCLUSIVO da mutação externa (atrasar B — falso PASS
+            # da r6). Ninguém define ``atraso_por_thread`` na suíte.
             atrasos = getattr(self, 'atraso_por_thread', None) or {}
             if atrasos.get(nome):
                 time.sleep(atrasos[nome])
@@ -129,8 +114,8 @@ class _OrigemConcorrenciaBase(_ConcorrenciaBase):
             thread.start()
         for thread in threads:
             thread.join(timeout=30)
-        # Worker que não terminou (ex.: presa numa barreira quebrada) é
-        # FALHA, não hang — threads daemon não prendem o processo da suíte.
+        # Worker que não terminou (presa em barreira quebrada) é FALHA, não
+        # hang — daemon não prende o processo da suíte.
         vivas = [thread for thread in threads if thread.is_alive()]
         if vivas:
             self.fail(f'threads da corrida não terminaram: {vivas}')
@@ -155,9 +140,8 @@ class OrigemSemTravaTest(_OrigemConcorrenciaBase):
 
         def resolver(identidade, queryset=None):
             resultado = resolver_real(identidade, queryset)
-            # Só libera quando as DUAS resolverem ``nao_encontrado`` — a
-            # corrida é forçada; o timeout da barreira (30 s) transforma
-            # worker perdida em ``BrokenBarrierError`` = FALHA, nunca hang.
+            # Só libera quando as DUAS resolveram ``nao_encontrado`` — a
+            # corrida é forçada; timeout da barreira = FALHA, nunca hang.
             barreira.wait()
             return resultado
 
@@ -199,26 +183,24 @@ class OrigemSemTravaTest(_OrigemConcorrenciaBase):
 class OrigemComTravaTest(_OrigemConcorrenciaBase):
     """Com a trava real, a seção crítica é serializada → 1 documento.
 
-    A trava é instrumentada: ``travar_identidade`` é patcheada por um wrapper
-    que DELEGA à trava real (``dominial.utils.identidade_lock``) e registra,
-    por thread, tentativa → aquisição → liberação, além de contar os
-    ``holders`` — threads dentro da seção crítica — e marcar
-    ``concorrencia`` se houver mais de um no momento da aquisição. A thread
-    que adquire primeiro só prossegue depois de observar BLOQUEIO EFETIVO da
-    outra, consultando ``pg_locks`` numa conexão SEPARADA até existir backend
-    esperando trava advisory (timeout de 10 s sem waiter: estourou, o teste
-    falha — nunca sucesso; tentativa registrada não basta, B pode ser
-    suspensa antes de entrar na trava). Sem barreira: o ``resolver`` só
-    registra o status por thread e o retry de ``IntegrityError`` nunca
-    propaga exceção de sincronização.
+    Wrapper DELEGA à trava real (``dominial.utils.identidade_lock``) e
+    registra, por thread, tentativa → aquisição → liberação, marcando
+    ``concorrencia`` com mais de um holder. Quem adquire primeiro só
+    prossegue depois de observar BLOQUEIO EFETIVO da outra: conexão SEPARADA
+    consulta ``pg_locks`` até o backend DA OUTRA THREAD (pid registrado
+    ANTES da trava real) esperar trava advisory NESTE banco — o filtro
+    ``l.pid`` + ``l.database`` rejeita waiter de outra chave, outro pid ou
+    outro banco (P2 do Codex). Timeout de 10 s sem waiter: falha — nunca
+    sucesso; tentativa registrada não basta, B pode ser suspensa antes da
+    trava. Sem barreira: o ``resolver`` só registra o status por thread; o
+    retry de ``IntegrityError`` não propaga exceção de sincronização.
 
-    Neutralizar a trava (wrapper delegando a um no-op) faz este teste falhar
-    em QUALQUER escalonamento — inclusive com B atrasada 6 s ou suspensa
-    depois da tentativa: ninguém jamais fica waiter, então a primeira thread
-    esgota o timeout e falha; ou dois threads ficam dentro da seção crítica
-    ao mesmo tempo (``concorrencia``), ou a segunda aquisição acontece antes
-    da liberação da primeira, ou as duas resolvem ``nao_encontrado`` e criam
-    2 documentos.
+    Neutralizar a trava falha em QUALQUER escalonamento — inclusive com B
+    atrasada 6 s, suspensa depois da tentativa ou com waiter externo em
+    OUTRA chave advisory: ninguém com o pid de B fica waiter, a primeira
+    thread esgota o timeout e falha; ou há ``concorrencia``, ou a segunda
+    aquisição antecede a liberação da primeira, ou as duas resolvem
+    ``nao_encontrado`` e criam 2 documentos.
     """
 
     TIMEOUT_COMPANHEIRO = 10
@@ -232,6 +214,7 @@ class OrigemComTravaTest(_OrigemConcorrenciaBase):
             'holders': 0,
             'ja_adquiriram': 0,  # 1ª aquisição GLOBAL — holders zera entre seções
             'tentou': {},
+            'pid': {},  # pid do backend PG de cada thread, ANTES da trava real
             'concorrencia': False,
             'falha_espera': None,
         }
@@ -251,12 +234,14 @@ class OrigemComTravaTest(_OrigemConcorrenciaBase):
         def aguardar_bloqueio_efetivo_do_outro(nome, outro):
             """Quem adquire primeiro só prossegue vendo o outro BLOQUEADO.
 
-            Consulta ``pg_locks`` numa conexão SEPARADA até existir backend
-            esperando trava advisory (``locktype='advisory'`` e ``NOT
-            granted``): só o bloqueio REAL fecha a janela em que B registra
-            a tentativa e é suspensa antes da trava (achado r8). Timeout de
-            10 s sem waiter: falha — com a trava neutralizada, ninguém
-            jamais fica waiter, em QUALQUER escalonamento de B.
+            Consulta ``pg_locks`` numa conexão SEPARADA até o backend DA
+            OUTRA THREAD (pid registrado antes da trava) esperar trava
+            advisory (``locktype='advisory'``, ``NOT granted``) NESTE banco:
+            waiter de outra chave, outro pid ou outro banco NÃO satisfaz a
+            espera (P2 do Codex) — só o bloqueio REAL fecha a janela em que
+            B registra a tentativa e é suspensa antes da trava (achado r8).
+            Timeout de 10 s sem waiter: falha — com a trava neutralizada,
+            ninguém jamais fica waiter, em QUALQUER escalonamento de B.
             """
             prazo = time.monotonic() + self.TIMEOUT_COMPANHEIRO
             observador = psycopg2.connect(
@@ -264,13 +249,22 @@ class OrigemComTravaTest(_OrigemConcorrenciaBase):
             )
             try:
                 while time.monotonic() < prazo:
-                    with observador.cursor() as cursor:
-                        cursor.execute(
-                            'SELECT count(*) FROM pg_locks '
-                            "WHERE locktype = 'advisory' AND NOT granted",
-                        )
-                        if cursor.fetchone()[0] > 0:
-                            return True
+                    with mutex:
+                        pid_outro = estado['pid'].get(outro)
+                    if pid_outro is not None:
+                        with observador.cursor() as cursor:
+                            cursor.execute(
+                                'SELECT count(*) FROM pg_locks l '
+                                "WHERE l.locktype = 'advisory' "
+                                'AND NOT l.granted '
+                                'AND l.pid = %s '
+                                'AND l.database = (SELECT oid '
+                                'FROM pg_database '
+                                'WHERE datname = current_database())',
+                                [pid_outro],
+                            )
+                            if cursor.fetchone()[0] > 0:
+                                return True
                     time.sleep(0.05)
             finally:
                 observador.close()
@@ -285,15 +279,21 @@ class OrigemComTravaTest(_OrigemConcorrenciaBase):
         def trava_instrumentada(tipo, numero_normalizado, cartorio_id):
             nome = nomes_por_thread.get(threading.get_ident(), '?')
             registrar(nome, 'tentativa')
-            # Gancho EXCLUSIVO da prova externa de mutação (r8): pausa B
-            # DEPOIS da tentativa e ANTES de entrar na trava — a janela do
-            # falso PASS da r7. Ninguém define ``pausa_pos_tentativa`` na
-            # suíte; o limite excede TIMEOUT_COMPANHEIRO para A esgotar a
-            # espera do waiter PRIMEIRO.
+            # Gancho EXCLUSIVO da mutação externa (r8): pausa B DEPOIS da
+            # tentativa e ANTES de entrar na trava — janela do falso PASS
+            # da r7. Ninguém define ``pausa_pos_tentativa`` na suíte; o
+            # timeout excede TIMEOUT_COMPANHEIRO para A esgotar a espera
+            # PRIMEIRO.
             pausas = getattr(self, 'pausa_pos_tentativa_por_thread', None) or {}
             pausa = pausas.get(nome)
             if pausa is not None:
                 pausa.wait(timeout=self.TIMEOUT_COMPANHEIRO + 5)
+            # Pid do backend PG DESTE thread, registrado ANTES de chamar a
+            # trava real (P2 Codex): o observador só aceita waiter com o
+            # pid DA OUTRA thread, neste banco.
+            with mutex:
+                connection.ensure_connection()
+                estado['pid'][nome] = connection.connection.get_backend_pid()
             # Delega à trava REAL, resolvida no módulo na hora da
             # chamada — a mutação externa de no-op é observada aqui.
             with modulo_trava.travar_identidade(
