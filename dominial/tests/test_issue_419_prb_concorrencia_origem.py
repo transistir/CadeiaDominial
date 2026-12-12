@@ -19,11 +19,19 @@ escalonamento favorável):
   de criar. Isso força a corrida que o bug exige: sem a trava, as duas criam
   cópias — 2 documentos.
 
-- ``OrigemComTravaTest``: a barreira é um start gate ANTES de entrar no
-  serviço (sem patch de resolver). Com a trava real, uma thread resolve, cria
-  e commita enquanto a outra espera na trava advisory e então encontra o
-  documento criado — 1 documento. A serialização é garantida pela trava, não
-  pelo escalonamento.
+- ``OrigemComTravaTest``: o MESMO patch de ``resolver`` (barreira DEPOIS da
+  resolução real, com ``timeout=5``), agora provando a trava por
+  observationalidade: cada thread registra o resultado da resolução e se viu
+  a barreira quebrar. Com a trava real, A resolve ``nao_encontrado`` e espera
+  na barreira; B não passa da trava advisory enquanto A não commitar. A
+  estoura o timeout (``BrokenBarrierError``), cria e commita; só então B
+  entra no ``resolver`` e encontra o documento. Asserções: 1 documento,
+  EXATAMENTE uma thread com ``nao_encontrado`` e pelo menos uma com
+  ``BrokenBarrierError`` — ou seja, as resoluções nunca foram simultâneas.
+  Neutralizar a trava faz este teste falhar (a própria corrida do RED
+  acontece); remover o start gate da versão antiga não provava nada, pois A
+  podia criar e commitar antes de B resolver sem qualquer escalonamento
+  favorável.
 """
 
 import threading
@@ -82,9 +90,12 @@ class _OrigemConcorrenciaBase(_ConcorrenciaBase):
             origem='', cartorio_origem=self.cartorio, eh_inicio_matricula=True,
         )
 
-    def _rodar_origem(self, nome, imovel, lancamento, resultados, start_gate=None):
+    def _rodar_origem(self, nome, imovel, lancamento, resultados,
+                      start_gate=None, eventos=None, nomes_por_thread=None):
         try:
             close_old_connections()
+            if eventos is not None:
+                nomes_por_thread[threading.get_ident()] = nome
             imovel = Imovel.objects.get(pk=imovel.pk)
             lancamento = Lancamento.objects.get(pk=lancamento.pk)
             cartorio = Cartorios.objects.get(pk=self.cartorio.pk)
@@ -164,21 +175,80 @@ class OrigemSemTravaTest(_OrigemConcorrenciaBase):
     'Corrida com pg_advisory_xact_lock só faz sentido no Postgres.',
 )
 class OrigemComTravaTest(_OrigemConcorrenciaBase):
-    """Com a trava real, a mesma corrida serializa e resulta em 1 documento."""
+    """Com a trava real, as resoluções NUNCA são simultâneas → 1 documento.
 
-    def test_com_trava_apenas_uma_thread_cria_um_documento(self):
-        start_gate = threading.Barrier(2)
+    Mesmo patch de ``DocumentoIdentidadeService.resolver`` do teste RED, com
+    ``threading.Barrier(2, timeout=5)`` DEPOIS da resolução real — e o
+    ``resolver`` roda DENTRO da trava
+    (``lancamento_documento_service._obter_ou_criar_documento``). Cada thread
+    registra o resultado da resolução e se viu a barreira quebrar. O retry de
+    ``IntegrityError`` chama o ``resolver`` de novo; a barreira quebrada
+    levantaria ``BrokenBarrierError`` imediatamente — o patch captura e nunca
+    propaga.
+    """
+
+    def _resolver_com_barreira(self, barreira, eventos, nomes_por_thread):
+        resolver_real = DocumentoIdentidadeService.resolver
+
+        def resolver(identidade, queryset=None):
+            resultado = resolver_real(identidade, queryset)
+            quebrou = False
+            try:
+                barreira.wait()  # timeout=5 definido no construtor
+            except threading.BrokenBarrierError:
+                quebrou = True
+            nome = nomes_por_thread.get(threading.get_ident(), '?')
+            eventos.setdefault(nome, []).append(
+                {'status': resultado.status, 'barreira_quebrada': quebrou},
+            )
+            return resultado
+
+        return resolver
+
+    def _correr_com_barreira_no_resolver(self):
+        barreira = threading.Barrier(2, timeout=5)
+        eventos = {}
+        nomes_por_thread = {}
         resultados = {}
         threads = [
-            threading.Thread(target=self._rodar_origem, args=(
-                'a', self.imovel_a, self.lancamento_a, resultados, start_gate,
-            )),
-            threading.Thread(target=self._rodar_origem, args=(
-                'b', self.imovel_b, self.lancamento_b, resultados, start_gate,
-            )),
+            threading.Thread(
+                target=self._rodar_origem,
+                args=('a', self.imovel_a, self.lancamento_a, resultados),
+                kwargs={'eventos': eventos, 'nomes_por_thread': nomes_por_thread},
+            ),
+            threading.Thread(
+                target=self._rodar_origem,
+                args=('b', self.imovel_b, self.lancamento_b, resultados),
+                kwargs={'eventos': eventos, 'nomes_por_thread': nomes_por_thread},
+            ),
         ]
+        with mock.patch.object(
+            DocumentoIdentidadeService, 'resolver',
+            side_effect=self._resolver_com_barreira(
+                barreira, eventos, nomes_por_thread,
+            ),
+        ):
+            self._disparar(threads)
+        return resultados, eventos
 
-        self._disparar(threads)
+    def test_com_trava_resolucao_nunca_e_simultanea(self):
+        resultados, eventos = self._correr_com_barreira_no_resolver()
 
         self._afirmar_sucesso(resultados)
         self.assertEqual(self.documentos_400().count(), 1)
+        primeiras = [eventos_thread[0]['status'] for eventos_thread in eventos.values()]
+        self.assertEqual(
+            primeiras.count('nao_encontrado'), 1,
+            f'as duas threads resolveram simultaneamente: {eventos}',
+        )
+        quebradas = [
+            evento['barreira_quebrada']
+            for eventos_thread in eventos.values()
+            for evento in eventos_thread
+        ]
+        self.assertTrue(
+            any(quebradas),
+            'nenhuma thread viu a barreira quebrar: as resoluções foram '
+            'simultâneas ou o teste deixou de observá-las '
+            f'(eventos: {eventos})',
+        )

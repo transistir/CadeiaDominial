@@ -142,20 +142,23 @@ class Documento(models.Model):
         pass
 
     def _validar_identidade_duplicada(self):
-        """Bloqueia a criação de uma cópia da mesma identidade registral (#419).
+        """Bloqueia cópia e retro-troca da identidade registral (#419).
 
         A identidade é (tipo + número normalizado + cartório) — a mesma do
-        ``DocumentoIdentidadeService``. Só é verificada na CRIAÇÃO
-        (``self._state.adding``): edições de um documento já existente não
-        são revalidadas aqui (a troca de cartório em edição já é protegida
-        por ``DocumentoAdmin.save_model``).
-
-        O ``ModelForm`` do admin chama ``full_clean()``, então o erro aparece
+        ``DocumentoIdentidadeService``. Na CRIAÇÃO (``self._state.adding``)
+        bloqueia cópias. Na EDIÇÃO, só revalida quando a tripla de identidade
+        MUDOU: duplicatas legadas — o motivo deste PR — continuam aceitando
+        edições de livro/folha/data/observações, e trocar o número de um
+        documento para uma identidade que já existe volta a ser bloqueado
+        (o ``ModelForm`` do admin chama ``full_clean()``, então o erro aparece
         no formulário; ``save()``/bulk/seed não passam por ``clean()`` e
-        continuam com o comportamento atual.
+        continuam com o comportamento atual).
+
+        Prefixo contraditório (ex.: ``T200`` como matrícula) ou número apenas
+        com prefixo é erro de DADO, não de duplicidade: propaga a causa real
+        do ``DocumentoIdentidade``. Número vazio e tipo/cartório ausentes já
+        foram tratados acima e continuam fora daqui.
         """
-        if not self._state.adding:
-            return
         if self.tipo_id is None or self.cartorio_id is None or not self.numero:
             return
         tipo_nome = getattr(self.tipo, 'tipo', None)
@@ -168,9 +171,10 @@ class Documento(models.Model):
             identidade = DocumentoIdentidade(
                 tipo_nome, self.numero, self.cartorio_id,
             )
-        except (TypeError, ValueError):
-            # Identidade inválida (prefixo contraditório, número vazio etc.):
-            # a validação de campo/formulário cuida do erro, não a de duplicada.
+        except (TypeError, ValueError) as exc:
+            raise ValidationError(str(exc)) from exc
+
+        if not self._state.adding and not self._identidade_mudou(identidade):
             return
         if Documento.objects.filter(
             tipo__tipo=identidade.tipo,
@@ -182,3 +186,18 @@ class Documento(models.Model):
                 '(tipo, número e cartório). Para associá-lo a este imóvel, '
                 'edite o documento existente em vez de criar uma cópia.'
             )
+
+    def _identidade_mudou(self, identidade):
+        """Compara a identidade da instância com a identidade persistida."""
+        persistida = (
+            type(self).objects.filter(pk=self.pk)
+            .values('tipo_id', 'numero_normalizado', 'cartorio_id')
+            .first()
+        )
+        if persistida is None:
+            return True
+        return (
+            persistida['tipo_id'] != self.tipo_id
+            or persistida['cartorio_id'] != self.cartorio_id
+            or persistida['numero_normalizado'] != identidade.numero_normalizado
+        )
