@@ -281,7 +281,9 @@ def _salvar_ato(request, tis, imovel, documento, job, extracao, kwargs_job,
         return _depois_de_salvar(request, tis, imovel, documento, extracao,
                                  kwargs_job, indice)
     if resultado.situacao == 'ja_salvo':
-        messages.info(request, MENSAGEM_ATO_JA_SALVO)
+        # P7 (RT §10.3): no casamento ambíguo, a recusa traz o aviso de que
+        # o ato pode já estar salvo em extração anterior.
+        messages.info(request, resultado.mensagem or MENSAGEM_ATO_JA_SALVO)
         return _depois_de_salvar(request, tis, imovel, documento, extracao,
                                  kwargs_job, indice)
     if resultado.situacao == 'recusado':
@@ -358,6 +360,8 @@ def _mostrar_ato(request, tis, imovel, documento, job, extracao, kwargs_job,
             'posicao': ato['posicao'],
             'total': len(atos),
             'rotulo': ato['rotulo'],
+            'pode_ja_salvo': bool(ato.get('pode_ja_salvo')),
+            'aviso_pode_ja_salvo': ato.get('aviso') or '',
             'salvos': sum(
                 1 for item in atos
                 if item['estado'] == revisao_ato.ESTADO_IMPORTADO
@@ -374,11 +378,8 @@ def _mostrar_ato(request, tis, imovel, documento, job, extracao, kwargs_job,
                         }) if item['lancamento_id'] else None
                     ),
                 )
-                # Regra do dono (#370, 21/11): do último ato reconhecido no
-                # documento para o menor, e o início de matrícula ("Abertura")
-                # SEMPRE por último — qualquer que seja a posição dele no A3.
-                # Só a EXIBIÇÃO: ``atos_da_revisao``, salvar e navegar seguem
-                # na ordem natural.
+                # Exibição (#370, 21/11): atos decrescentes, "Abertura" sempre
+                # por último; atos_da_revisao, salvar e navegar mantêm a ordem natural.
                 for item in sorted(
                     atos, key=lambda a: (a['eh_inicio'], -a['posicao']),
                 )

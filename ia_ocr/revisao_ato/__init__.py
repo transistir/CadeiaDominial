@@ -37,6 +37,7 @@ views e testes como ``ia_ocr.revisao_ato.MENSAGEM_…``).
 from .. import estados, importacao, revisao, services
 from dominial.services.lancamento_service import LancamentoService
 
+from .casamento import MENSAGEM_PODE_JA_SALVO, casar_com_anteriores
 from .consulta import (
     ESTADO_IMPORTADO,
     ESTADO_PENDENTE,
@@ -87,6 +88,7 @@ __all__ = [
     'MENSAGEM_DATA_ABERTURA',
     'MENSAGEM_INICIO_SEM_ORIGEM',
     'MENSAGEM_JOB_FORA_DE_REVISAO',
+    'MENSAGEM_PODE_JA_SALVO',
     'MOTIVO_TRANSICAO',
     'numero_divergente',
     'Resultado',
