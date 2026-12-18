@@ -1,0 +1,13 @@
+{% if auditoria_ia %}
+{% with importacao=auditoria_ia.importacao %}
+<div id="auditoria-ia" class="alert alert-light border">
+    <p class="mb-1">Importado com IA por {{ importacao.criado_por.username|default:"Sistema" }} em {{ importacao.criado_em|date:"d/m/Y H:i" }}</p>
+    <p class="mb-1">Origem: {{ importacao.ocr_job.get_origem_display|default:"Indisponível" }}</p>
+    {% if auditoria_ia.url_pdf %}
+    <a href="{{ auditoria_ia.url_pdf }}" target="_blank" rel="noopener noreferrer">PDF de origem{% if importacao.pagina %} — página {{ importacao.pagina }}{% endif %}</a>
+    {% else %}
+    <span>PDF de origem{% if importacao.pagina %} — página {{ importacao.pagina }}{% endif %} (indisponível)</span>
+    {% endif %}
+</div>
+{% endwith %}
+{% endif %}

@@ -19,6 +19,7 @@ from ..services.lancamento_heranca_service import LancamentoHerancaService
 from ..services.lancamento_duplicata_service import LancamentoDuplicataService
 from ..services.documento_service import DocumentoService
 from ..services.lancamento_consulta_service import LancamentoConsultaService
+from ..services.lancamento_auditoria_service import obter_auditoria_ia
 
 
 logger = logging.getLogger(__name__)
@@ -1193,10 +1194,8 @@ def lancamento_detail(request, tis_id, imovel_id, lancamento_id):
     ).filter(pk=lancamento.documento_origem_id).exists():
         lancamento.documento_origem = None
 
-    # Obter pessoas do lançamento
     transmitentes = lancamento.pessoas.filter(tipo='transmitente')
     adquirentes = lancamento.pessoas.filter(tipo='adquirente')
-    
     context = {
         'tis': tis,
         'imovel': imovel,
@@ -1204,6 +1203,7 @@ def lancamento_detail(request, tis_id, imovel_id, lancamento_id):
         'documento': lancamento.documento,
         'transmitentes': transmitentes,
         'adquirentes': adquirentes,
+        'auditoria_ia': obter_auditoria_ia(lancamento, tis.id, imovel.id),
         'documento_lancamentos': _build_documento_lancamentos(lancamento.documento, current_lancamento_id=lancamento.id),
     }
     
