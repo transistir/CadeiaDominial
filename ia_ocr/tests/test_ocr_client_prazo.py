@@ -297,7 +297,10 @@ class PrazoAbsolutoTestsParte:
         self.assertEqual(timers_depois, timers_antes)
 
     def test_conexao_devolvida_ao_pool_sai_sem_guarda_de_prazo(self):
-        stub = StubServicoOcr([(200, {'job_id': 'job-id', 'status': 'processing'}, {})]).iniciar()
+        stub = StubServicoOcr(
+            [(200, {'job_id': 'job-id', 'status': 'processing'}, {})],
+            manter_conexao=True,
+        ).iniciar()
         self.addCleanup(stub.encerrar)
         cliente = OcrServiceClient(
             stub.base_url, 'token', 'access-id', 'access-secret', backoff_base_s=0
@@ -306,10 +309,13 @@ class PrazoAbsolutoTestsParte:
         cliente.consultar_job('job-id', time.monotonic() + 5)
 
         adaptador = cliente.sessao.get_adapter(stub.base_url)
-        pool = adaptador.poolmanager.connection_from_url(stub.base_url)
+        chaves = list(adaptador.poolmanager.pools.keys())
+        self.assertEqual(len(chaves), 1)
+        pool = adaptador.poolmanager.pools.get(chaves[0])
         conexoes = [c for c in pool.pool.queue if c is not None]
         self.assertTrue(conexoes)
         for conexao in conexoes:
+            self.assertIsNotNone(conexao.sock)
             self.assertIsNone(conexao._guarda)
 
     def test_requirements_declara_urllib3_com_read1(self):
