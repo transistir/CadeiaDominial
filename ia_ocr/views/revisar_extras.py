@@ -6,6 +6,7 @@ daqui só ``_url_documento``.
 """
 
 import logging
+import re
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -19,6 +20,7 @@ from dominial.services.lancamento_duplicata_service import LancamentoDuplicataSe
 
 from .. import estados, importacao, revisao_ato, services, views
 from .jobs import _contexto_job, _kwargs_job
+from .resposta import _url_tela
 
 logger = logging.getLogger(__name__)
 
@@ -148,6 +150,25 @@ def _url_documento(tis, imovel, documento):
     return reverse('documento_detalhado', kwargs={
         'tis_id': tis.pk, 'imovel_id': imovel.pk, 'documento_id': documento.pk,
     })
+
+
+def _fora_da_revisao(request, tis, imovel, documento, job, kwargs_job):
+    """Redirect de quem chega em job que não está em revisão; ``None`` se está."""
+    if job.status in (estados.EXTRAIDO, estados.REVISADO):
+        return None
+    if job.status == estados.IMPORTADO:
+        messages.info(request, 'A revisão desta extração já foi concluída.')
+        return redirect(_url_documento(tis, imovel, documento))
+    messages.info(request, 'Extraia os campos antes de revisá-los.')
+    return redirect(_url_tela(kwargs_job))
+
+
+def _destino_da_navegacao(bruto, atos):
+    """Índice pedido em ``_ir_para`` se for de um ato da revisão; senão ``None``."""
+    if bruto is None or not re.fullmatch(r'[0-9]{1,6}', bruto):
+        return None
+    pedido = int(bruto)
+    return pedido if any(ato['indice'] == pedido for ato in atos) else None
 
 
 def _dados_do_formulario(post):

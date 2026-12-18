@@ -132,8 +132,14 @@ class PendenciasEAvisosTestParte3:
         with self.assertRaises(RevisaoInvalidada):
             dados_revisados(self.extracao)
 
-    def test_requer_forma_e_observacao_sao_aviso_nao_bloqueio(self):
-        """D9 (#427): texto extraído não supre a observação do analista."""
+    def test_requer_forma_e_aviso_nao_bloqueio_observacao_nunca(self):
+        """D9 (#427): texto extraído não supre a observação do analista.
+
+        Pós-entrega (feedback dos analistas): a observação é OPCIONAL e
+        NUNCA gera pendência nem aviso — com ``requer_observacao`` ligado ou
+        não, o motivo deixou de ser produzido (``revisao.avisos``). A forma
+        segue como aviso informativo quando o tipo a pede.
+        """
         self.averbacao.requer_forma = True
         self.averbacao.requer_observacao = True
         self.averbacao.save()
@@ -142,11 +148,13 @@ class PendenciasEAvisosTestParte3:
         esperados = [
             {'chave': '/acts/0/forma', 'motivo': 'requer_forma',
              'bloqueante': False},
-            {'chave': '/acts/0/observacoes', 'motivo': 'requer_observacao',
-             'bloqueante': False},
         ]
         self.assertCountEqual(avisos(self.extracao), esperados)
         self.assertEqual(pendencias(self.extracao), [])
+        self.assertNotIn(
+            'requer_observacao',
+            [aviso['motivo'] for aviso in avisos(self.extracao)],
+        )
 
         for flag, caminho in (
             ('requer_transmissao', 'partes'),
@@ -177,8 +185,9 @@ class PendenciasEAvisosTestParte3:
         }
         ato['partes'] = payload_registro(self.job.job_id)['acts'][0]['partes']
         linhas = self._persistir(payload)
-        aviso_observacao = esperados[1]
-        self.assertEqual(avisos(self.extracao), [aviso_observacao])
+        # Forma e origens preenchidas; a OBSERVAÇÃO também, mas ela nunca
+        # foi o que segurava aviso — preenchida ou vazia, não avisa.
+        self.assertEqual(avisos(self.extracao), [])
         self.assertEqual(pendencias(self.extracao), [])
 
         for papel in ('transmitente', 'adquirente'):
@@ -187,7 +196,7 @@ class PendenciasEAvisosTestParte3:
                     tipo_valor='parte', normalized=papel,
                 )
                 partes.update(status_revisao='descartado')
-                self.assertCountEqual(avisos(self.extracao), [aviso_observacao, {
+                self.assertCountEqual(avisos(self.extracao), [{
                     'chave': '/acts/0/partes', 'motivo': 'requer_transmissao',
                     'bloqueante': False,
                 }])
@@ -197,7 +206,8 @@ class PendenciasEAvisosTestParte3:
         forma = linhas['/acts/0/forma']
         forma.status_revisao = 'descartado'
         forma.save()
-        self.assertCountEqual(avisos(self.extracao), esperados[:2])
+        # A linha descartada não decide: a ausência da forma volta a avisar.
+        self.assertCountEqual(avisos(self.extracao), esperados[:1])
         # P1-2 (rodada 7): quem decide o tipo é o rótulo — 'Av-1' → 'R-1'.
         rotulo = linhas['/acts/0/rotulo']
         aplicar_linha(rotulo, incluir=True, valor='R-1')

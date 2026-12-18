@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% load static %}
+{% comment %}
+  Página do ato marcado como "não lançar" (ajustes pós-entrega). O ato
+  descartado não tem formulário — o prefill levanta AtoInexistente para ato
+  fora do contexto de revisão — então esta página oferece só o desenfaço:
+  reincluir o ato (POST ``_reabrir_ato=1``, mesmas travas do salvar) ou
+  seguir a revisão.
+{% endcomment %}
+
+{% block title %}{{ rotulo }} — não lançado - {{ imovel.nome }}{% endblock %}
+
+{% block content %}
+<div class="container-fluid lancamento-form-page">
+    <h1>📄 {{ rotulo }} — não será lançado</h1>
+
+    <div class="alert alert-success" role="status">
+        Este ato ({{ posicao }} de {{ total }} da extração) foi marcado como
+        <strong>"não lançar"</strong>: não será importado, não conta como
+        pendência e não gera lançamento. A decisão fica registrada na extração
+        e pode ser desfeita abaixo.
+    </div>
+
+    <div class="form-actions">
+        <form method="post" class="ia-reabrir-form">
+            {% csrf_token %}
+            <input type="hidden" name="extracao_id" value="{{ extracao_id }}">
+            <button type="submit" name="_reabrir_ato" value="1" class="btn btn-primary">
+                Reincluir este ato na revisão
+            </button>
+        </form>
+        {% if url_proximo %}
+            <a href="{{ url_proximo }}" class="btn btn-secondary">Revisar o próximo ato pendente</a>
+        {% endif %}
+        <a href="{{ url_documento }}" class="btn btn-secondary">Voltar ao documento</a>
+    </div>
+</div>
+{% endblock %}

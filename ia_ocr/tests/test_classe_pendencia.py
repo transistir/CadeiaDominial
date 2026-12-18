@@ -49,7 +49,8 @@ MAPA_ESPERADO = {
     'folha_origem_nao_consta': INFORMATIVO,
     'origem_homonimo_outro_tipo': INFORMATIVO,
     'requer_forma': INFORMATIVO,
-    'requer_observacao': INFORMATIVO,
+    # 'requer_observacao' saiu COM o produtor (revisao.avisos): a observação
+    # é do analista e nunca avisa (feedback pós-entrega dos clientes).
     'requer_livro_origem': INFORMATIVO,
     'requer_folha_origem': INFORMATIVO,
     'requer_data_origem': INFORMATIVO,

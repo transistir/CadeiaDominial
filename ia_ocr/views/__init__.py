@@ -15,6 +15,8 @@ Pacote desde a etapa 3 do limite de 400 linhas por arquivo —
 - ``campos`` — entrada legada da tela de cards, agora redirect à revisão;
 - ``revisar`` — formulário do ato (I-14/#341);
 - ``revisar_extras`` — complementos da revisão (duplicata);
+- ``revisar_descarte`` — "não lançar" do ato: descartar, reabrir e a página
+  do ato descartado (ajustes pós-entrega);
 - ``revisar_sem_atos`` — conclusão sem atos (#262);
 - ``resposta`` — URLs e paginação.
 
@@ -61,6 +63,8 @@ from .resposta import (  # noqa: F401
     _disponibilidade_extracao,
     _numero_pagina,
     _pagina_pedida,
+    _url_ato,
+    _url_entrada,
     _url_tela,
     _versao_do_formulario,
 )
@@ -81,6 +85,11 @@ from ..mascaras import (  # noqa: F401 — alvos de patch/uso: ia_ocr.views._mas
 from .campos import campos_job_ocr  # noqa: F401
 from .revisar_extras import (  # noqa: F401
     revisar_ato_duplicata_ocr,
+)
+from .revisar_descarte import (  # noqa: F401
+    descartar,
+    mostrar_ato_descartado,
+    reabrir,
 )
 from .revisar_sem_atos import (  # noqa: F401
     renderizar_sem_atos,

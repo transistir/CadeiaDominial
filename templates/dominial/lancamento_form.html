@@ -172,7 +172,7 @@
 
         <div class="form-actions">
             <button type="submit" class="btn btn-success">Salvar Lançamento</button>
-            <a href="{% url 'documento_detalhado' tis_id=tis.id imovel_id=imovel.id documento_id=documento.id %}" class="btn btn-secondary">Cancelar</a>
+            <a href="{% url 'documento_detalhado' tis_id=tis.id imovel_id=imovel.id documento_id=documento.id %}" class="btn btn-secondary" id="ia-cancelar">Cancelar</a>
         </div>
         <input type="hidden" name="area" id="area_hidden" value="{% if form_data and form_data.area is not None %}{{ form_data.area }}{% elif modo_edicao and lancamento.area is not None %}{{ lancamento.area }}{% endif %}">
         {% if revisao_ia %}

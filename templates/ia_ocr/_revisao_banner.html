@@ -13,6 +13,15 @@
         Os valores abaixo foram lidos do documento e <strong>nada é gravado até você salvar este ato</strong>.
         Confira cada campo; o selo “p. N” ao lado do campo mostra de onde o valor foi lido.
     </p>
+    {# "Não lançar" (ajustes pós-entrega): a linha raiz do ato é descartada — #}
+    {# ele sai das pendências e não é importado. O POST recusa e o revisor   #}
+    {# confirma no JS (o banner está fora do <form>: associado por form=).   #}
+    <label class="ia-revisao-nao-lancar">
+        <input type="checkbox" name="_descartar_ato" value="1"
+               form="lancamento-form"
+               {% if revisao_ia.nao_lancar %}checked{% endif %}>
+        <strong>Não lançar este ato</strong> — ele não será importado e deixa de contar como pendência.
+    </label>
     {% if revisao_ia.numero_divergente %}
     <p class="alert alert-warning ia-revisao-numero-divergente" role="alert">
         O número lido do documento ({{ revisao_ia.numero_divergente.extraido }}) difere do número do cadastro ({{ revisao_ia.numero_divergente.cadastro }}). Vale o número do cadastro; confira o documento.
@@ -72,4 +81,5 @@
     .ia-evidencia-selo.ia-evidencia-foco { box-shadow: 0 0 0 2px rgba(13, 110, 253, 0.4); }
     .ia-evidencia-detalhe { display: block; margin-top: 2px; font-size: 0.8em; color: #495057; }
     .ia-evidencia-detalhe[hidden] { display: none; }
+    .ia-revisao-nao-lancar { display: block; margin: 6px 0 2px; font-size: 0.9em; }
 </style>

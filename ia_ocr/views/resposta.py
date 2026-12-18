@@ -26,6 +26,16 @@ def _url_tela(kwargs_job, numero=None):
     return f'{url}?pagina={numero}' if numero else url
 
 
+def _url_ato(kwargs_job, indice):
+    """URL do formulário da revisão para o ato ``indice`` (I-14 / #341)."""
+    return reverse('revisar_ato_ocr', kwargs={**kwargs_job, 'indice': indice})
+
+
+def _url_entrada(kwargs_job):
+    """URL de entrada da revisão (leva ao primeiro ato pendente)."""
+    return reverse('revisar_job_ocr', kwargs=kwargs_job)
+
+
 def _numero_pagina(bruto):
     """Número de página vindo da requisição, ou None se não for um.
 

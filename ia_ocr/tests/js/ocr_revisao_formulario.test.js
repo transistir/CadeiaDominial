@@ -250,4 +250,130 @@ caso('navegar para outro ato dispara os handlers de envio, silencia o alert e en
     assert.equal(janela.alert, alertaOriginal);  // restaurado
 });
 
+// --- Ajustes pós-entrega: confirmação ao sair e ao "não lançar" ---------
+
+caso('cancelar a revisão pergunta antes de sair; confirmar deixa navegar', () => {
+    const link = new Falso();
+    const doc = { getElementById: (id) => (id === 'ia-cancelar' ? link : null) };
+    const perguntas = [];
+    const janela = {
+        confirm: (texto) => { perguntas.push(texto); return true; },
+    };
+
+    api.ligarCancelamento(doc, janela);
+
+    const impedidos = [];
+    link.disparar('click', { preventDefault: () => impedidos.push(true) });
+    assert.deepEqual(impedidos, []);
+    assert.deepEqual(
+        perguntas,
+        ['Os atos não confirmados serão perdidos. Deseja sair?'],
+    );
+});
+
+caso('cancelar com rascunho digitado: recusar o confirm fica na página', () => {
+    // A pergunta não depende de detectar campo sujo: ela SEMPRE vem — então
+    // o rascunho digitado (aqui, um transmitente preenchido) nunca se perde
+    // num clique desavisado.
+    const link = new Falso();
+    const digitado = new Falso({ name: 'transmitente_nome[]', value: 'JOÃO DA SILVA' });
+    const doc = {
+        getElementById: (id) => (id === 'ia-cancelar' ? link : null),
+        querySelectorAll: (seletor) => (
+            seletor === 'input, select, textarea' ? [digitado] : []
+        ),
+    };
+    const janela = { confirm: () => false };
+
+    api.ligarCancelamento(doc, janela);
+
+    const impedidos = [];
+    link.disparar('click', { preventDefault: () => impedidos.push(true) });
+    assert.deepEqual(impedidos, [true]);
+});
+
+caso('sem o link do formulário, o guardião do cancelar não se liga', () => {
+    const doc = { getElementById: () => null };
+    const janela = { confirm: () => { throw new Error('não devia perguntar'); } };
+
+    api.ligarCancelamento(doc, janela);
+});
+
+caso('"não lançar" marcado: submit real confirma antes de enviar', () => {
+    const form = new Falso();
+    const caixa = new Falso({ checked: true });
+    const doc = {
+        querySelector: (seletor) => (
+            seletor === 'input[name="_descartar_ato"]' ? caixa : null
+        ),
+    };
+    const perguntas = [];
+    const janela = {
+        confirm: (texto) => { perguntas.push(texto); return true; },
+    };
+
+    api.ligarNaoLancar(doc, janela, form);
+
+    const impedidos = [];
+    form.disparar('submit', { preventDefault: () => impedidos.push(true) });
+    assert.deepEqual(impedidos, []);
+    assert.equal(perguntas.length, 1);
+    assert.match(perguntas[0], /não será lançado/);
+});
+
+caso('recusar o confirm do "não lançar" impede o envio', () => {
+    const form = new Falso();
+    const caixa = new Falso({ checked: true });
+    const doc = { querySelector: () => caixa };
+    const janela = { confirm: () => false };
+
+    api.ligarNaoLancar(doc, janela, form);
+
+    const impedidos = [];
+    form.disparar('submit', { preventDefault: () => impedidos.push(true) });
+    assert.deepEqual(impedidos, [true]);
+});
+
+caso('"não lançar" desmarcado envia sem perguntar', () => {
+    const form = new Falso();
+    const caixa = new Falso({ checked: false });
+    const doc = { querySelector: () => caixa };
+    const janela = { confirm: () => { throw new Error('não devia perguntar'); } };
+
+    api.ligarNaoLancar(doc, janela, form);
+
+    const impedidos = [];
+    form.disparar('submit', { preventDefault: () => impedidos.push(true) });
+    assert.deepEqual(impedidos, []);
+});
+
+caso('a navegação por abas (submit sintético) não pede o confirm do "não lançar"', () => {
+    // navegarPara dispara um submit com isTrusted falsy só para os handlers
+    // do formulário manual rodarem — o guardião não pode interferir.
+    const form = new Falso();
+    const caixa = new Falso({ checked: true });
+    const doc = { querySelector: () => caixa };
+    const janela = { confirm: () => { throw new Error('não devia perguntar'); } };
+
+    api.ligarNaoLancar(doc, janela, form);
+
+    const impedidos = [];
+    form.disparar('submit', {
+        isTrusted: false, preventDefault: () => impedidos.push(true),
+    });
+    assert.deepEqual(impedidos, []);
+});
+
+caso('sem checkbox no banner, o guardião do "não lançar" não se liga', () => {
+    const form = new Falso();
+    const doc = { querySelector: () => null };
+    const janela = { confirm: () => { throw new Error('não devia perguntar'); } };
+
+    api.ligarNaoLancar(doc, janela, form);
+
+    const impedidos = [];
+    form.disparar('submit', { preventDefault: () => impedidos.push(true) });
+    assert.deepEqual(impedidos, []);
+});
+
 console.log(`${casos} casos ok`);
