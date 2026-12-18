@@ -318,9 +318,17 @@ class PendenciasEAvisosTestParte2:
                     linha = linhas['/acts/0/descricao']
                     linha.status_revisao = 'descartado'
                     linha.save()
-                self.assertEqual(pendencias(self.extracao), [
-                    self._obrigatorio('/acts/0/descricao'),
-                ])
+                esperado = [self._obrigatorio('/acts/0/descricao')]
+                if estado == 'vazio':
+                    # P1 da revisão de 11/12: canônico em branco com raw
+                    # legível é SÓ-RAW — a linha sai com ``requer_revisao``
+                    # forçada e o revisor tem de passá-la; a obrigatoriedade
+                    # do campo continua valendo nos três estados.
+                    esperado.insert(0, {
+                        'chave': '/acts/0/descricao',
+                        'motivo': 'revisao_pendente', 'bloqueante': True,
+                    })
+                self.assertEqual(pendencias(self.extracao), esperado)
 
     def test_inicio_matricula_exige_cartorio_origem(self):
         payload = payload_registro(self.job.job_id)

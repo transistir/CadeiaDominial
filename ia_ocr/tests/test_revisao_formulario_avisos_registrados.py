@@ -6,8 +6,11 @@ from unittest import mock
 from django.urls import reverse
 
 from dominial.models import Lancamento, Pessoas
+from ia_ocr.formulario import prefill_do_ato
+from ia_ocr.formulario.prefill import MOTIVO_TEXTO_DO_RAW
 from ia_ocr.models import ImportacaoIA
 from ia_ocr.revisao_ato.avisos_registrados import avisos_do_lancamento
+from ia_ocr.revisao_ato.banner import grupos_do_banner
 
 from .payloads_extracao import payload_averbacao, payload_registro
 from .test_revisao_formulario_view_base import (
@@ -142,6 +145,71 @@ class AvisosRegistradosTest(RevisaoFormularioBase):
 
         motivos = [aviso['motivo'] for aviso in self._snapshot()]
         self.assertIn('requer_forma', motivos)
+
+    def test_sugestao_do_raw_sobrevive_ao_requer_forma_sumir(self):
+        """Forma só-raw + ``requer_forma``: o aviso do raw não cede o lugar.
+
+        O Codex bloqueou a supressão do ``texto_sugerido_do_raw`` quando o
+        tipo exige a forma: no POST recusado (ou rascunho restaurado) o
+        input vem preenchido pela sugestão, o ``requer_forma`` some — e a
+        tela ficaria sem aviso NENHUM de que o valor veio do texto lido.
+        No GET inicial os DOIS avisos aparecem; no POST recusado com a
+        sugestão intacta só o do ``raw`` permanece.
+        """
+        self.tipo_registro.requer_forma = True
+        self.tipo_registro.save(update_fields=['requer_forma'])
+        payload = payload_registro(self.job.job_id)
+        payload['acts'][0]['forma'] = {
+            'raw': '  Escritura Pública  ', 'normalized': None,
+            'confianca': 0.95, 'requer_revisao': True,
+        }
+        self.job.extracoes.all().delete()
+        self.extracao = self._aberta(payload)
+
+        prefill = prefill_do_ato(self.extracao, 0, self.documento)
+        self.assertEqual(
+            prefill['form_data']['forma_transacao'], 'Escritura Pública',
+        )
+        # GET inicial: os DOIS avisos do mesmo campo, cada um com o seu
+        # motivo — o informativo do ``raw`` (prefill) e o ``requer_forma``
+        # da revisão.
+        banner = grupos_do_banner(prefill, self.extracao, 0)
+        self.assertEqual(
+            [
+                aviso['motivo'] for aviso in banner['avisos']
+                if aviso['motivo'] in (MOTIVO_TEXTO_DO_RAW, 'requer_forma')
+            ],
+            [MOTIVO_TEXTO_DO_RAW, 'requer_forma'],
+        )
+
+        # POST com a sugestão intacta, recusado pelo número repetido: o
+        # ``requer_forma`` some (input preenchido), o aviso do ``raw``
+        # PERMANECE no banner da tela.
+        Lancamento.objects.create(
+            documento=self.documento, tipo=self.tipo_registro,
+            numero_lancamento='R1 M237', data='2019-01-01',
+        )
+        resposta = self.salvar(0)
+
+        self.assertEqual(resposta.status_code, 200)
+        self.assertTrue(any(
+            'Já existe um lançamento com o número' in texto
+            for texto in self.mensagens(resposta)
+        ))
+        banner = grupos_do_banner(
+            prefill, self.extracao, 0, rascunho=resposta.wsgi_request.POST,
+        )
+        motivos = [aviso['motivo'] for aviso in banner['avisos']]
+        self.assertNotIn('requer_forma', motivos)
+        self.assertIn(MOTIVO_TEXTO_DO_RAW, motivos)
+        html = resposta.content.decode()
+        # A sugestão do raw segue no input; o banner segue avisando dela.
+        self.assertIn('value="Escritura Pública"', html)
+        self.assertIn('valor vem do texto lido no documento', html)
+        # O aviso de forma não preenchida também saiu do HTML.
+        self.assertNotIn(
+            'Campo recomendado não preenchido</strong>: Ato 1 — forma', html,
+        )
 
     def test_requer_observacao_some_com_observacoes_no_post(self):
         payload = payload_averbacao(self.job.job_id)
