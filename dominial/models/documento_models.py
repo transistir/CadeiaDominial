@@ -137,5 +137,67 @@ class Documento(models.Model):
         )
 
     def clean(self):
+        self._validar_identidade_duplicada()
         # Verificar se o imóvel está sobreposto a uma terra indígena
         pass
+
+    def _validar_identidade_duplicada(self):
+        """Bloqueia cópia e retro-troca da identidade registral (#419).
+
+        A identidade é (tipo + número normalizado + cartório) — a mesma do
+        ``DocumentoIdentidadeService``. Na CRIAÇÃO (``self._state.adding``)
+        bloqueia cópias. Na EDIÇÃO, só revalida quando a tripla de identidade
+        MUDOU: duplicatas legadas — o motivo deste PR — continuam aceitando
+        edições de livro/folha/data/observações, e trocar o número de um
+        documento para uma identidade que já existe volta a ser bloqueado
+        (o ``ModelForm`` do admin chama ``full_clean()``, então o erro aparece
+        no formulário; ``save()``/bulk/seed não passam por ``clean()`` e
+        continuam com o comportamento atual).
+
+        Prefixo contraditório (ex.: ``T200`` como matrícula) ou número apenas
+        com prefixo é erro de DADO, não de duplicidade: propaga a causa real
+        do ``DocumentoIdentidade``. Número vazio e tipo/cartório ausentes já
+        foram tratados acima e continuam fora daqui.
+        """
+        if self.tipo_id is None or self.cartorio_id is None or not self.numero:
+            return
+        tipo_nome = getattr(self.tipo, 'tipo', None)
+        if not tipo_nome:
+            return
+        # Import local: evita o ciclo models -> utils -> models (o pacote
+        # ``dominial.utils`` importa ``hierarquia_utils``, que importa models).
+        from ..utils.documento_identidade_utils import DocumentoIdentidade
+        try:
+            identidade = DocumentoIdentidade(
+                tipo_nome, self.numero, self.cartorio_id,
+            )
+        except (TypeError, ValueError) as exc:
+            raise ValidationError(str(exc)) from exc
+
+        if not self._state.adding and not self._identidade_mudou(identidade):
+            return
+        if Documento.objects.filter(
+            tipo__tipo=identidade.tipo,
+            numero_normalizado=identidade.numero_normalizado,
+            cartorio_id=identidade.cartorio_id,
+        ).exclude(pk=self.pk).exists():
+            raise ValidationError(
+                'Já existe outro documento com esta identidade registral '
+                '(tipo, número e cartório). Para associá-lo a este imóvel, '
+                'edite o documento existente em vez de criar uma cópia.'
+            )
+
+    def _identidade_mudou(self, identidade):
+        """Compara a identidade da instância com a identidade persistida."""
+        persistida = (
+            type(self).objects.filter(pk=self.pk)
+            .values('tipo_id', 'numero_normalizado', 'cartorio_id')
+            .first()
+        )
+        if persistida is None:
+            return True
+        return (
+            persistida['tipo_id'] != self.tipo_id
+            or persistida['cartorio_id'] != self.cartorio_id
+            or persistida['numero_normalizado'] != identidade.numero_normalizado
+        )

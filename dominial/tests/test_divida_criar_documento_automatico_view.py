@@ -47,13 +47,14 @@ class CriarDocumentoAutomaticoViewTest(IdentidadeDocumentoFixture):
         })
 
     def test_existencia_verifica_identidade_normalizada_nao_texto_bruto(self):
-        """Um documento "123" (sem prefixo, tipo matrícula) já existente deve
-        bloquear a criação de "M123" no mesmo imóvel/cartório, mesmo com
-        formatação de número diferente. Precisa de um lançamento com
-        cartorio_origem definido para a view conseguir resolver o cartório
-        (mesmo critério de identidade completa usado na checagem)."""
+        """Um documento "123" (sem prefixo, tipo matrícula) já existente é
+        REAPROVEITADO ao criar "M123" no mesmo imóvel/cartório, mesmo com
+        formatação de número diferente (identidade normalizada, não texto
+        bruto). Precisa de um lançamento com cartorio_origem definido para a
+        view conseguir resolver o cartório (mesmo critério de identidade
+        completa usado na checagem)."""
         imovel = self.criar_imovel("999", self.cartorio_a, nome="Atual")
-        self.criar_documento(imovel, self.tipo_matricula, "123", self.cartorio_a)
+        documento_existente = self.criar_documento(imovel, self.tipo_matricula, "123", self.cartorio_a)
         documento_atual = self.criar_documento(imovel, self.tipo_matricula, "M999", self.cartorio_a)
         Lancamento.objects.bulk_create([
             Lancamento(
@@ -67,8 +68,10 @@ class CriarDocumentoAutomaticoViewTest(IdentidadeDocumentoFixture):
 
         response = self.client.get(self._url(imovel, "M123"), HTTP_X_REQUESTED_WITH='XMLHttpRequest')
 
-        self.assertEqual(response.status_code, 400)
-        self.assertIn("já existe", response.json()['error'])
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertTrue(response.json()['success'])
+        self.assertIn("reaproveitado", response.json()['message'])
+        self.assertEqual(response.json()['documento_id'], documento_existente.pk)
         self.assertEqual(
             Documento.objects.filter(imovel=imovel, numero_normalizado="123").count(), 1,
             "não deve ter criado um segundo documento para a mesma identidade",

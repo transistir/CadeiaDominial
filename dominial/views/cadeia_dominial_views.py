@@ -340,9 +340,9 @@ def documento_detalhado(request, tis_id, imovel_id, documento_id):
             documento = documentos_for_user(request.user).get(id=documento_id)
             is_importado = True
             
-            # Buscar informações de importação
+            # Histórico de adoção: só imóveis de origem que o usuário pode abrir (#431)
             from ..models import DocumentoImportado
-            importacoes = DocumentoImportado.objects.filter(documento=documento)
+            importacoes = DocumentoImportado.objects.filter(documento=documento, imovel_origem_id__in=Imovel.objects.for_user(request.user).values('pk'))
             for importacao in importacoes:
                 cadeias_dominiais.append({
                     'imovel_id': importacao.imovel_origem.id,

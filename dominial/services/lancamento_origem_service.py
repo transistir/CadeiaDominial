@@ -10,6 +10,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 
+from ..utils.identidade_lock import travar_identidades
 from ..utils.hierarquia_utils import (
     origem_estruturada_para_documento,
     processar_origens_para_documentos,
@@ -21,9 +22,11 @@ from ..models import (
 )
 from ..services.cri_service import CRIService
 from ..services.cache_service import CacheService
-from ..services.documento_identidade_service import DocumentoIdentidadeService
+from ..services.documento_identidade_service import DocumentoIdentidadeService, IdentidadeAmbiguaError, IdentidadeForaDoEscopoError
+from ..services.lancamento_documento_service import LancamentoDocumentoService
 from ..utils.documento_identidade_utils import (
     DocumentoIdentidade,
+    identidades_de_origens,
     normalizar_numero_documento,
 )
 
@@ -38,6 +41,10 @@ class OrigemRestritaError(Exception):
     """D1 (#132): a origem existe, mas em TI fora do escopo. Mensagem fixa."""
     def __init__(self):
         super().__init__(MENSAGEM_ORIGEM_RESTRITA)
+
+
+class OrigemInvalidaError(Exception):
+    """Identidade da origem inválida: tipo/número incompatíveis."""
 
 
 class LancamentoOrigemService:
@@ -566,25 +573,31 @@ class LancamentoOrigemService:
 
         documentos_criados = []
         falhas = 0
-        for origem_info in origens_processadas:
-            try:
-                with transaction.atomic():
-                    documento_criado = LancamentoOrigemService._criar_documento_automatico(
-                        imovel, lancamento, origem_info, dados_origem['cartorio'],
-                        documentos_queryset=documentos_queryset,
-                    )
-            except OrigemRestritaError:
-                restritas.append(indice_unico)
-                continue
-            except Exception:
-                LancamentoOrigemService._registrar_falha_origem(lancamento, origem_info)
-                falhas += 1
-                continue
-            if documento_criado:
-                documentos_criados.append(documento_criado)
-                LancamentoOrigemService._registrar_documento_criado(
-                    lancamento, documento_criado
-                )
+        # Cartório efetivo da criação (fallback do lançamento/documento)
+        # ANTES de montar as travas: a trava advisory precisa cobrir a
+        # identidade que a criação de fato usa (#419, PR B).
+        cartorio_origem = (
+            dados_origem['cartorio']
+            or lancamento.cartorio_origem
+            or lancamento.documento.cartorio
+        )
+        identidades = identidades_de_origens(origens_processadas, cartorio_origem)
+        with transaction.atomic():
+            with travar_identidades(identidades):
+                for origem_info in origens_processadas:
+                    try:
+                        with transaction.atomic():  # savepoint por origem
+                            documento_criado = LancamentoOrigemService._criar_documento_automatico(imovel, lancamento, origem_info, cartorio_origem, documentos_queryset=documentos_queryset)
+                    except OrigemRestritaError:
+                        restritas.append(indice_unico)
+                        continue
+                    except Exception:
+                        LancamentoOrigemService._registrar_falha_origem(lancamento, origem_info)
+                        falhas += 1
+                        continue
+                    if documento_criado:
+                        documentos_criados.append(documento_criado)
+                        LancamentoOrigemService._registrar_documento_criado(lancamento, documento_criado)
 
         return LancamentoOrigemService._montar_mensagem_origens(
             len(origens_processadas), len(documentos_criados), falhas,
@@ -751,7 +764,8 @@ class LancamentoOrigemService:
         falhas = 0
         restritas = []
 
-        # Para cada origem individual, criar documento com cartório específico
+        # 1ª passada: resolve cartório+origens; 2ª trava em ordem canônica (#419).
+        itens = []
         for indice_origem, origem_individual in origens_normais:
             # Buscar cartório e metadados específicos desta origem.
             dados_origem = LancamentoOrigemService._buscar_dados_origem(
@@ -817,35 +831,30 @@ class LancamentoOrigemService:
                 falhas += 1
                 continue
 
-            for origem_info in origens_processadas:
-                identificadas += 1
-                try:
-                    with transaction.atomic():
-                        documento_criado = (
-                            LancamentoOrigemService._criar_documento_automatico_com_cartorio(
-                                imovel,
-                                lancamento,
-                                origem_info,
-                                cartorio,
-                                livro_origem_informado=dados_origem['livro'],
-                                folha_origem_informada=dados_origem['folha'],
-                                documentos_queryset=documentos_queryset,
-                            )
-                        )
-                except OrigemRestritaError:
-                    restritas.append(indice_origem)
-                    continue
-                except Exception:
-                    LancamentoOrigemService._registrar_falha_origem(
-                        lancamento, origem_info
-                    )
-                    falhas += 1
-                    continue
-                if documento_criado:
-                    documentos_criados.append(documento_criado)
-                    LancamentoOrigemService._registrar_documento_criado(
-                        lancamento, documento_criado
-                    )
+            itens.append((indice_origem, cartorio, dados_origem, origens_processadas))
+
+        identidades = []
+        for _indice_origem, cartorio, _dados_origem, origens_processadas in itens:
+            identidades.extend(identidades_de_origens(origens_processadas, cartorio))
+
+        with transaction.atomic():
+            with travar_identidades(identidades):
+                for indice_origem, cartorio, dados_origem, origens_processadas in itens:
+                    for origem_info in origens_processadas:
+                        identificadas += 1
+                        try:
+                            with transaction.atomic():  # savepoint por origem
+                                documento_criado = LancamentoOrigemService._criar_documento_automatico_com_cartorio(imovel, lancamento, origem_info, cartorio, livro_origem_informado=dados_origem['livro'], folha_origem_informada=dados_origem['folha'], documentos_queryset=documentos_queryset)
+                        except OrigemRestritaError:
+                            restritas.append(indice_origem)
+                            continue
+                        except Exception:
+                            LancamentoOrigemService._registrar_falha_origem(lancamento, origem_info)
+                            falhas += 1
+                            continue
+                        if documento_criado:
+                            documentos_criados.append(documento_criado)
+                            LancamentoOrigemService._registrar_documento_criado(lancamento, documento_criado)
 
         if not identificadas:
             return None
@@ -1417,59 +1426,39 @@ class LancamentoOrigemService:
         *,
         documentos_queryset,
     ):
-        """Núcleo comum: resolve pela identidade completa e cria se não existir."""
-        # Obter tipo de documento
-        tipo_doc = DocumentoTipo.objects.get(tipo=origem_info['tipo'])
-
-        # Buscar o documento de origem pela identidade completa (tipo,
-        # número normalizado e cartório) - nunca por número isolado
-        documento_origem = LancamentoOrigemService._resolver_documento_estrito(
-            origem_info['tipo'], origem_info['numero'], cartorio_origem,
-            documentos_queryset=documentos_queryset,
-        )
-
-        # D1 (#132): se não resolveu no escopo mas existe em outra TI, aborta
-        # a criação sem IntegrityError — a LancamentoOrigem já foi gravada.
-        if documento_origem is None and LancamentoOrigemService._origem_restrita(
-            origem_info['tipo'], origem_info['numero'], cartorio_origem, documentos_queryset,
-        ):
-            raise OrigemRestritaError()
-
-        livro_origem, folha_origem = (
-            LancamentoOrigemService._obter_livro_folha_origem(
-                lancamento,
-                documento_origem=documento_origem,
-                livro_origem_informado=livro_origem_informado,
-                folha_origem_informada=folha_origem_informada,
-            )
-        )
-
-        if documento_origem:
-            # Documento já existe com esta identidade - reutilizar, nunca
-            # tratar um homônimo de outro cartório como edição dele
-            return None
-
-        # Criar documento com o cartório da origem
-        dados_documento = {
-            'imovel': imovel,
-            'tipo': tipo_doc,
-            'numero': origem_info['numero'],
-            'data': timezone.localdate(),
-            'data_presumida': True,
-            'cartorio': cartorio_origem,  # CARTÓRIO DA ORIGEM
-            'livro': livro_origem if livro_origem else '0',  # LIVRO HERDADO DA ORIGEM
-            'folha': folha_origem if folha_origem else '0',  # FOLHA HERDADA DA ORIGEM
-            'origem': f'Criado automaticamente a partir de origem: {origem_info["numero"]}',
-            'observacoes': f'Documento criado automaticamente ao identificar origem "{origem_info["numero"]}" no lançamento {lancamento.numero_lancamento}. {rotulo_cartorio}: {cartorio_origem.nome}. Livro: {livro_origem or "não informado"}, Folha: {folha_origem or "não informada"}'
+        """Núcleo: delega resolução/trava/criação ao primitivo único (#419, PR B)."""
+        if documentos_queryset is None:
+            raise TypeError('_criar_documento_origem exige documentos_queryset explícito')
+        tipo, numero = origem_info['tipo'], origem_info['numero']
+        # Identidade inválida falha fechado ANTES de travar/criar (#419):
+        # prefixo contraditório e número ainda prefixado após normalizar.
+        try:
+            numero_normalizado = normalizar_numero_documento(numero, tipo)
+        except (TypeError, ValueError):
+            raise OrigemInvalidaError(f'A origem "{numero}" tem prefixo incompatível com o tipo {"matrícula" if tipo == "matricula" else "transcrição"}.')
+        if numero_normalizado[:1].upper() in ('M', 'T'):
+            raise OrigemInvalidaError(f'A origem "{numero}" é inválida: o número ainda começa com um prefixo após a normalização.')
+        livro_origem, folha_origem = LancamentoOrigemService._obter_livro_folha_origem(lancamento, livro_origem_informado=livro_origem_informado, folha_origem_informada=folha_origem_informada)
+        dados_criacao = {
+            'livro': livro_origem if livro_origem else '0',
+            'folha': folha_origem if folha_origem else '0',
+            'origem': f'Criado automaticamente a partir de origem: {numero}',
+            'observacoes': f'Documento criado automaticamente ao identificar origem "{numero}" no lançamento {lancamento.numero_lancamento}. {rotulo_cartorio}: {cartorio_origem.nome}. Livro: {livro_origem or "não informado"}, Folha: {folha_origem or "não informada"}',
         }
 
-        # Criar documento usando CRIService com CRI da origem
-        documento_criado = CRIService.criar_documento_com_cri(
-            imovel, dados_documento, cri_origem=cartorio_origem
-        )
+        def criar(imovel, tipo_obj, numero_documento, rotulo, cartorio, dados_criacao):
+            campos = {'imovel': imovel, 'tipo': tipo_obj, 'numero': numero_documento, 'data': timezone.localdate(), 'data_presumida': True, 'cartorio': cartorio, 'origem': dados_criacao['origem'], 'observacoes': dados_criacao['observacoes'], 'livro': dados_criacao['livro'], 'folha': dados_criacao['folha']}
+            return CRIService.criar_documento_com_cri(imovel, campos, cri_origem=cartorio)
 
-        # Invalidar cache do imóvel
+        try:
+            documento, criado = LancamentoDocumentoService._obter_ou_criar_documento(imovel, tipo, numero, cartorio_origem, documentos_queryset=documentos_queryset, dados_criacao=dados_criacao, criar=criar, retornar_criado=True)
+        except IdentidadeAmbiguaError as exc_ambigua:
+            raise OrigemAmbiguaError(*exc_ambigua.args)
+        except IdentidadeForaDoEscopoError:
+            raise OrigemRestritaError()
+
+        if not criado:
+            return None
         CacheService.invalidate_documentos_imovel(imovel.id)
         CacheService.invalidate_tronco_principal(imovel.id)
-
-        return documento_criado
+        return documento

@@ -77,3 +77,20 @@ def normalizar_numero_documento(numero, tipo):
         raise ValueError('O número do documento não pode conter apenas o prefixo.')
 
     return numero_normalizado
+
+
+def identidades_de_origens(origens, cartorio):
+    """Identidades válidas de ``origens`` (dicts ``tipo``/``numero``); inválidas ficam de fora.
+
+    Origem sem identidade válida (tipo/número incompatíveis) é ignorada: o
+    chamador falha fechado em vez de travar/criar com identidade errada (#419).
+    """
+    identidades = []
+    if cartorio is None:
+        return identidades
+    for origem_info in origens:
+        try:
+            identidades.append(DocumentoIdentidade(origem_info['tipo'], origem_info['numero'], cartorio.pk))
+        except (TypeError, ValueError):
+            pass
+    return identidades
