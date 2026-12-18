@@ -127,7 +127,8 @@ DESTINOS = {
     '/acts/*/titulo': ('dominial.Lancamento', 'titulo', 'texto'),
     '/acts/*/forma': ('dominial.Lancamento', 'forma', 'texto'),
     '/acts/*/descricao': ('dominial.Lancamento', 'descricao', 'texto'),
-    '/acts/*/observacoes': ('dominial.Lancamento', 'observacoes', 'texto'),
+    # D9 (#427): observacoes é do analista; a folha do A3 é ignorada
+    # por revisao.LINHAS_IGNORADAS, inclusive em extrações antigas.
     '/acts/*/origem/tipo_documento': (
         'dominial.LancamentoOrigem', 'tipo_documento', 'enum',
     ),

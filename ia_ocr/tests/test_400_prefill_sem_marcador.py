@@ -1,7 +1,7 @@
 """
-Issue #400 — o prefill escreve SÓ texto documental em ``observacoes``
-(§5, regra 1): análise nunca é preenchida automaticamente. E a ação
-explícita "registrar análise" só aparece para usuário logado.
+Issues #400/#427 — D9: ``observacoes`` é exclusivo do analista e não
+recebe prefill da extração, nem mesmo texto documental. A ação explícita
+"registrar análise" só aparece para usuário logado.
 
 O formulário é renderizado a partir de ``dominial/lancamento_form.html`` com
 ``request`` no contexto (Django test client / ``render_to_string``), provando
@@ -18,14 +18,12 @@ from .test_revisao_formulario_prefill_base import PrefillBase
 
 
 class PrefillSemMarcadorTest(PrefillBase):
-    def test_prefill_copia_so_o_texto_documental(self):
+    def test_prefill_nao_copia_observacoes_documentais(self):
         form_data = self._prefill(self._registro(
             observacoes=self._campo('Área remanescente de 55 ha'),
         ))['form_data']
 
-        self.assertEqual(form_data['observacoes'], 'Área remanescente de 55 ha')
-        self.assertNotIn('ANÁLISE', form_data['observacoes'])
-        self.assertNotIn('[', form_data['observacoes'])
+        self.assertNotIn('observacoes', form_data)
 
     def test_ato_sem_observacoes_nao_recebe_marcador(self):
         form_data = self._prefill(payload_registro(self.job.job_id))['form_data']

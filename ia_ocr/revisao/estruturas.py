@@ -41,7 +41,9 @@ CAMPOS_DA_ORIGEM = ('tipo_documento', 'numero', 'livro', 'folha', 'data')
 # (v1.1) continua mandando as folhas; o payload segue com elas, mas nenhuma
 # linha é criada (payload novo) e linhas antigas já salvas são ignoradas na
 # leitura (_contexto_revisao) e na tela.
-LINHAS_IGNORADAS = frozenset({'valor_transacao', 'detalhes'})
+# D9 (#427): observacoes existe no formulário, mas é exclusivo do analista.
+# O serviço pode enviar a folha; ela não vira linha nem pendência.
+LINHAS_IGNORADAS = frozenset({'valor_transacao', 'detalhes', 'observacoes'})
 
 # Revisão Opus (nit #322): o nome só ignora a FOLHA do A3 —
 # ``/acts/N/valor_transacao`` etc. (e o ponteiro de padrão ``/acts/*/…``

@@ -362,10 +362,7 @@ class RawSugestaoNaTelaAtivaTest(PrefillBase):
                 )
 
     def test_observacoes_so_raw_fora_do_escopo_nao_forcam_a_marca(self):
-        # ``_FOLHAS_DE_TEXTO_DO_ATO`` cobre SÓ forma/título/descrição: os
-        # outros textos do ato (observações, livro/folha, partes) seguem
-        # com a flag do serviço — sem marca forçada, sem pendência
-        # bloqueante e sem o aviso informativo do raw no banner.
+        """D9 (#427): observacoes só com raw também são ignoradas."""
         extracao, resultado, banner = self._prefill_e_banner(self._averbacao(
             observacoes=self._so_raw(
                 'construção concluída em 2019', requer_revisao=False,
@@ -374,8 +371,7 @@ class RawSugestaoNaTelaAtivaTest(PrefillBase):
 
         self.assertNotIn('observacoes', resultado['form_data'])
         self.assertEqual(self._avisos_do_raw(banner), [])
-        linha = extracao.campos.get(chave='/acts/0/observacoes')
-        self.assertFalse(linha.requer_revisao)
+        self.assertFalse(extracao.campos.filter(chave='/acts/0/observacoes').exists())
         motivos = self._motivos(extracao)
         self.assertNotIn(
             ('/acts/0/observacoes', 'revisao_pendente'), motivos,

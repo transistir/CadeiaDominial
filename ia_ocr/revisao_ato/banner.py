@@ -78,6 +78,9 @@ def aviso_resolvido_no_post(aviso, post):
     motivo = aviso.get('motivo') or ''
     if motivo == MOTIVO_REQUER_TRANSMISSAO:
         return _transmissao_preenchida(post)
+    if motivo == 'requer_observacao':
+        # D9 (#427): input manual, sem entrada no mapa de prefill da extração.
+        return _campo_preenchido(post, 'observacoes')
     chave = aviso.get('chave') or ''
     if not motivo.startswith('requer_') or chave.endswith('/origem/data'):
         return False
