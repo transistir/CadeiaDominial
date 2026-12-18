@@ -263,13 +263,13 @@ class RawSugestaoNaTelaAtivaTest(PrefillBase):
             self.assertEqual(aviso['texto'], TEXTO_DO_RAW)
             self.assertFalse(aviso['bloqueante'])
 
-    def test_aviso_independe_de_requer_revisao(self):
-        # O aviso informativo lê a FOLHA do A3 (raw sem canônico), não a
-        # marca ``requer_revisao`` do serviço. Sem ela — o serviço disse que
-        # nada aqui precisa de revisão — o texto lido continua chegando ao
-        # input como sugestão com o seu aviso, e ``pendencias`` (a classe
-        # BLOQUEANTE ``revisao_pendente``, irmã do teste acima, que fixa a
-        # flag True) não ganha a chave: payload sem a flag não vira bloqueio.
+    def test_texto_so_raw_forca_requer_revisao_mesmo_com_flag_false(self):
+        # P1 da revisão de 11/12: texto de forma/título/descrição que chega
+        # só com ``raw`` (sem canônico) é SUGESTÃO — o revisor tem de passar
+        # por ele. Mesmo com o serviço dizendo ``requer_revisao=False``, a
+        # linha nasce com a marca e ganha a pendência bloqueante
+        # ``revisao_pendente``; o aviso informativo do raw no banner é outra
+        # camada e continua aparecendo.
         payload = self._averbacao(forma=self._so_raw('  Retificação de área  '))
         payload['acts'][0]['forma']['requer_revisao'] = False
 
@@ -287,7 +287,9 @@ class RawSugestaoNaTelaAtivaTest(PrefillBase):
         motivos = [
             (item['chave'], item['motivo']) for item in pendencias(extracao)
         ]
-        self.assertNotIn(('/acts/0/forma', 'revisao_pendente'), motivos)
+        self.assertIn(('/acts/0/forma', 'revisao_pendente'), motivos)
+        linha = extracao.campos.get(chave='/acts/0/forma')
+        self.assertTrue(linha.requer_revisao)
 
     def test_normalized_vazio_ou_branco_deixa_o_raw_vencer(self):
         for normalized in ('', '   '):

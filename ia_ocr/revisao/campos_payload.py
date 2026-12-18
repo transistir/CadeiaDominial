@@ -1,5 +1,7 @@
 """Linhas de folha/estruturais/placeholder montadas do payload A3."""
 
+import re
+
 from .. import destinos, valores
 from ..models import CampoSugerido
 from .area_ha import (
@@ -33,6 +35,33 @@ def _valor_do_payload(tipo, valor):
     if valor is None:
         return None
     return valores.do_payload(tipo, valor)
+
+
+# Folhas de TEXTO do ato cujo valor vira sugestão de tela quando só há o
+# texto lido (P1 da revisão de 11/12 do card ``fix/raw-text-sugestao``).
+# Outros textos (documento, observações, livro/folha, partes) não forçam
+# a marca; numéricos/data seguem regras próprias de normalização.
+_FOLHAS_DE_TEXTO_DO_ATO = re.compile(r'/acts/\d+/(forma|titulo|descricao)')
+
+
+def _texto_so_raw(ponteiro, tipo_valor, texto_lido, normalized):
+    """Forma/título/descrição com só o texto lido exigem revisão SEMPRE.
+
+    Sem canônico (``normalized`` nulo ou em branco) e com ``raw`` legível,
+    o que chega ao input é a SUGESTÃO do texto lido — o revisor tem de
+    passar por ela, mesmo que o serviço tenha mandado ``requer_revisao``
+    ``False``. É a mesma marca que o prefill usa para exibir o ``raw``
+    (``formulario.prefill._texto_com_raw``) e para o aviso informativo
+    ``texto_sugerido_do_raw``; aqui ela vira pendência bloqueante
+    (``revisao_pendente``), não só aviso de tela.
+    """
+    if tipo_valor != 'texto' or not _FOLHAS_DE_TEXTO_DO_ATO.fullmatch(ponteiro):
+        return False
+    if not texto_lido:
+        return False
+    return normalized is None or (
+        isinstance(normalized, str) and not normalized.strip()
+    )
 
 
 def _de_campo(extracao, ponteiro, campo, texto_paginas):
@@ -93,6 +122,12 @@ def _de_campo(extracao, ponteiro, campo, texto_paginas):
                 sugestao.get('cartorio_id'), sugestao.get('candidatos'),
             )
 
+    requer_revisao = bool(campo.get('requer_revisao')) or bool(motivos)
+    if _texto_so_raw(ponteiro, tipo_valor, texto_lido, normalized):
+        # Sem canônico o input só tem a sugestão do texto lido: revisão
+        # obrigatória, independente da flag do serviço.
+        requer_revisao = True
+
     return CampoSugerido(
         extracao=extracao,
         chave=ponteiro,
@@ -100,7 +135,7 @@ def _de_campo(extracao, ponteiro, campo, texto_paginas):
         normalized=normalized,
         tipo_valor=tipo_valor,
         confianca=confianca,
-        requer_revisao=bool(campo.get('requer_revisao')) or bool(motivos),
+        requer_revisao=requer_revisao,
         motivos_revisao=motivos,
         match_candidatos=candidatos,
         cartorio_escolhido_id=escolhido,
