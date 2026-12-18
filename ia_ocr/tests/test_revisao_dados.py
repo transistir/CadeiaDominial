@@ -134,6 +134,7 @@ class DadosRevisadosTest(TestCase):
                 self.assertNotIn(f'/acts/0/{nome}', dados.conferencia)
 
     def test_dados_revisados_tipados(self):
+        """D9 (#427): observacoes extraídas não integram os dados revisados."""
         for chave, valor in (
             ('/document/data', '2020-01-11'),
             ('/document/livro', ''),
@@ -172,7 +173,7 @@ class DadosRevisadosTest(TestCase):
         self.assertEqual(ato.titulo, 'Compra e venda')
         self.assertEqual(ato.forma, 'Escritura pública')
         self.assertEqual(ato.descricao, 'Descrição revisada')
-        self.assertEqual(ato.observacoes, 'Observações revisadas')
+        self.assertIsNone(ato.observacoes)
         self.assertEqual(ato.cartorio_origem_id, self.cartorio.pk)
         self.assertEqual(ato.cartorio_transmissao_id, self.cartorio.pk)
         self.assertFalse(ato.cartorio_origem_criar_novo)

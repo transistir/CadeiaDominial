@@ -133,6 +133,7 @@ class PendenciasEAvisosTestParte3:
             dados_revisados(self.extracao)
 
     def test_requer_forma_e_observacao_sao_aviso_nao_bloqueio(self):
+        """D9 (#427): texto extraído não supre a observação do analista."""
         self.averbacao.requer_forma = True
         self.averbacao.requer_observacao = True
         self.averbacao.save()
@@ -176,7 +177,8 @@ class PendenciasEAvisosTestParte3:
         }
         ato['partes'] = payload_registro(self.job.job_id)['acts'][0]['partes']
         linhas = self._persistir(payload)
-        self.assertEqual(avisos(self.extracao), [])
+        aviso_observacao = esperados[1]
+        self.assertEqual(avisos(self.extracao), [aviso_observacao])
         self.assertEqual(pendencias(self.extracao), [])
 
         for papel in ('transmitente', 'adquirente'):
@@ -185,7 +187,7 @@ class PendenciasEAvisosTestParte3:
                     tipo_valor='parte', normalized=papel,
                 )
                 partes.update(status_revisao='descartado')
-                self.assertEqual(avisos(self.extracao), [{
+                self.assertCountEqual(avisos(self.extracao), [aviso_observacao, {
                     'chave': '/acts/0/partes', 'motivo': 'requer_transmissao',
                     'bloqueante': False,
                 }])
@@ -195,7 +197,7 @@ class PendenciasEAvisosTestParte3:
         forma = linhas['/acts/0/forma']
         forma.status_revisao = 'descartado'
         forma.save()
-        self.assertEqual(avisos(self.extracao), [esperados[0]])
+        self.assertCountEqual(avisos(self.extracao), esperados[:2])
         # P1-2 (rodada 7): quem decide o tipo é o rótulo — 'Av-1' → 'R-1'.
         rotulo = linhas['/acts/0/rotulo']
         aplicar_linha(rotulo, incluir=True, valor='R-1')

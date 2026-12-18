@@ -1,6 +1,8 @@
 """``TransmissaoETextosTest`` — migração VERBATIM de
 ``ia_ocr/tests/test_revisao_formulario_prefill.py`` (Etapa 13 do
 plano de 400 linhas).
+
+D9 (#427): observacoes pertence ao analista e não recebe texto da extração.
 """
 from dominial.models import Cartorios, Documento
 from ia_ocr.formulario import prefill_do_ato
@@ -64,7 +66,7 @@ class TransmissaoETextosTestParte:
         self.assertEqual(form_data['data'], '2020-02-15')
         self.assertEqual(form_data['area'], '12.50')
         self.assertEqual(form_data['descricao'], 'Descrição do ato')
-        self.assertEqual(form_data['observacoes'], 'Observação do ato')
+        self.assertNotIn('observacoes', form_data)
 
     def test_campo_descartado_nao_entra(self):
         extracao = self._aberta(payload_registro(self.job.job_id))

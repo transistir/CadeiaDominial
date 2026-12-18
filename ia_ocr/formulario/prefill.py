@@ -40,7 +40,6 @@ CHAVE_PARA_INPUT = {
     '/acts/*/data': 'data',
     '/acts/*/area': 'area',
     '/acts/*/descricao': 'descricao',
-    '/acts/*/observacoes': 'observacoes',
     '/acts/*/forma': 'forma_transacao',
     '/acts/*/titulo': 'titulo_transacao',
     '/acts/*/cartorio_transmissao': 'cartorio_transmissao_nome',
@@ -264,7 +263,6 @@ def prefill_do_ato(extracao, indice, documento):
         # #396: sempre 4 casas — `74.675` seria lido como ambíguo.
         colocar(f'{chave}/area', area_para_input(ato.area))
     colocar_texto(f'{chave}/descricao', ato.descricao, ROTULO_DA_DESCRICAO)
-    colocar(f'{chave}/observacoes', ato.observacoes)
     (
         forma_lida, titulo_lido, instrumento, houve_swap, chave_do_instrumento,
     ) = _forma_e_titulo(ato.forma, ato.titulo)
