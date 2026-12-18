@@ -2,12 +2,14 @@
 
 Cenário do card ``fix/raw-text-sugestao``: campo de texto com ``raw``
 preenchido e ``normalized`` nulo. O prefill deve exibir o ``raw`` (strip)
-como sugestão, sem gravar ``valor_final`` e mantendo a pendência
-``revisao_pendente`` que a linha já emite. Campos numéricos/data seguem
-sem fallback.
+como sugestão, sem gravar ``valor_final``. Para forma/título/descrição a
+linha é FORÇADA a ``requer_revisao=True`` — mesmo com ``requer_revisao``
+``False`` do serviço — e ganha a pendência bloqueante ``revisao_pendente``.
+Campos numéricos/data seguem sem fallback.
 """
 
 from ia_ocr.formulario import prefill_do_ato
+from ia_ocr.formulario.prefill import MOTIVO_TEXTO_DO_RAW, TEXTO_TEXTO_DO_RAW
 from ia_ocr.revisao import (
     RevisaoInvalidada,
     _montar_dados,
@@ -19,10 +21,6 @@ from ia_ocr.revisao_ato.banner import grupos_do_banner
 from .payloads_extracao import _campo as campo_a3
 from .test_revisao_formulario_prefill_base import PrefillBase
 
-MOTIVO_TEXTO_DO_RAW = 'texto_sugerido_do_raw'
-TEXTO_DO_RAW = (
-    'valor vem do texto lido no documento; confira antes de salvar'
-)
 # Motivos das derivações que leem o canônico do A3 — swap, vocabulário e
 # data do instrumento — e que o ``raw`` NÃO pode disparar.
 MOTIVO_SWAP_FORMA_TITULO = 'forma_titulo_reinterpretados'
@@ -218,12 +216,12 @@ class RawSugestaoNaTelaAtivaTest(PrefillBase):
     ``views/campos``. Aqui a prova é sempre pelo banner.
     """
 
-    def _so_raw(self, raw):
+    def _so_raw(self, raw, requer_revisao=True):
         return {
             'raw': raw,
             'normalized': None,
             'confianca': 0.95,
-            'requer_revisao': True,
+            'requer_revisao': requer_revisao,
         }
 
     def _prefill_e_banner(self, payload):
@@ -235,6 +233,11 @@ class RawSugestaoNaTelaAtivaTest(PrefillBase):
         return [
             aviso for aviso in banner['avisos']
             if aviso['motivo'] == MOTIVO_TEXTO_DO_RAW
+        ]
+
+    def _motivos(self, extracao):
+        return [
+            (item['chave'], item['motivo']) for item in pendencias(extracao)
         ]
 
     def test_forma_titulo_e_descricao_avisam_na_tela_ativa(self):
@@ -260,7 +263,7 @@ class RawSugestaoNaTelaAtivaTest(PrefillBase):
             ['Descrição', 'Forma', 'Título'],
         )
         for aviso in avisos:
-            self.assertEqual(aviso['texto'], TEXTO_DO_RAW)
+            self.assertEqual(aviso['texto'], TEXTO_TEXTO_DO_RAW)
             self.assertFalse(aviso['bloqueante'])
 
     def test_texto_so_raw_forca_requer_revisao_mesmo_com_flag_false(self):
@@ -284,12 +287,43 @@ class RawSugestaoNaTelaAtivaTest(PrefillBase):
         self.assertEqual(aviso['motivo'], MOTIVO_TEXTO_DO_RAW)
         self.assertEqual(aviso['rotulo'], 'Forma')
         self.assertFalse(aviso['bloqueante'])
-        motivos = [
-            (item['chave'], item['motivo']) for item in pendencias(extracao)
-        ]
+        motivos = self._motivos(extracao)
         self.assertIn(('/acts/0/forma', 'revisao_pendente'), motivos)
         linha = extracao.campos.get(chave='/acts/0/forma')
         self.assertTrue(linha.requer_revisao)
+
+    def test_titulo_e_descricao_so_raw_tambem_forcam_a_marca_com_flag_false(self):
+        # O MESMO P1 da forma para os outros dois textos do escopo da regex
+        # (``_FOLHAS_DE_TEXTO_DO_ATO``): título e descrição só-raw com
+        # ``requer_revisao=False`` do serviço também nascem marcados, com o
+        # aviso informativo do raw no banner E a pendência bloqueante.
+        extracao, resultado, banner = self._prefill_e_banner(self._averbacao(
+            titulo=self._so_raw('Compra e Venda', requer_revisao=False),
+            descricao=self._so_raw(
+                'Averbação de construção de casa sede', requer_revisao=False,
+            ),
+        ))
+
+        self.assertEqual(
+            resultado['form_data']['titulo_transacao'], 'Compra e Venda',
+        )
+        self.assertEqual(
+            resultado['form_data']['descricao'],
+            'Averbação de construção de casa sede',
+        )
+        self.assertEqual(
+            sorted(aviso['rotulo'] for aviso in self._avisos_do_raw(banner)),
+            ['Descrição', 'Título'],
+        )
+        motivos = self._motivos(extracao)
+        self.assertIn(('/acts/0/titulo', 'revisao_pendente'), motivos)
+        self.assertIn(('/acts/0/descricao', 'revisao_pendente'), motivos)
+        self.assertTrue(
+            extracao.campos.get(chave='/acts/0/titulo').requer_revisao,
+        )
+        self.assertTrue(
+            extracao.campos.get(chave='/acts/0/descricao').requer_revisao,
+        )
 
     def test_normalized_vazio_ou_branco_deixa_o_raw_vencer(self):
         for normalized in ('', '   '):
@@ -307,12 +341,45 @@ class RawSugestaoNaTelaAtivaTest(PrefillBase):
                 )
 
     def test_raw_em_branco_nao_entra_nem_avisa(self):
+        # ``raw`` vazio ou só de espaços não é sugestão legível: nada no
+        # input, nada no banner — e a marca de revisão NÃO é forçada, pois
+        # ``_texto_so_raw`` exige texto lido; prevalece o flag do serviço.
+        for raw in ('', '   '):
+            with self.subTest(raw=raw):
+                extracao, resultado, banner = self._prefill_e_banner(
+                    self._averbacao(
+                        forma=self._so_raw(raw, requer_revisao=False),
+                    ),
+                )
+
+                self.assertNotIn('forma_averbacao', resultado['form_data'])
+                self.assertEqual(self._avisos_do_raw(banner), [])
+                linha = extracao.campos.get(chave='/acts/0/forma')
+                self.assertFalse(linha.requer_revisao)
+                motivos = self._motivos(extracao)
+                self.assertNotIn(
+                    ('/acts/0/forma', 'revisao_pendente'), motivos,
+                )
+
+    def test_observacoes_so_raw_fora_do_escopo_nao_forcam_a_marca(self):
+        # ``_FOLHAS_DE_TEXTO_DO_ATO`` cobre SÓ forma/título/descrição: os
+        # outros textos do ato (observações, livro/folha, partes) seguem
+        # com a flag do serviço — sem marca forçada, sem pendência
+        # bloqueante e sem o aviso informativo do raw no banner.
         extracao, resultado, banner = self._prefill_e_banner(self._averbacao(
-            forma=self._so_raw('   '),
+            observacoes=self._so_raw(
+                'construção concluída em 2019', requer_revisao=False,
+            ),
         ))
 
-        self.assertNotIn('forma_averbacao', resultado['form_data'])
+        self.assertNotIn('observacoes', resultado['form_data'])
         self.assertEqual(self._avisos_do_raw(banner), [])
+        linha = extracao.campos.get(chave='/acts/0/observacoes')
+        self.assertFalse(linha.requer_revisao)
+        motivos = self._motivos(extracao)
+        self.assertNotIn(
+            ('/acts/0/observacoes', 'revisao_pendente'), motivos,
+        )
 
     def test_data_e_numeros_sem_normalizado_continuam_sem_fallback(self):
         extracao, resultado, banner = self._prefill_e_banner(self._averbacao(

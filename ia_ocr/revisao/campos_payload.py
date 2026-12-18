@@ -52,8 +52,10 @@ def _texto_so_raw(ponteiro, tipo_valor, texto_lido, normalized):
     passar por ela, mesmo que o serviço tenha mandado ``requer_revisao``
     ``False``. É a mesma marca que o prefill usa para exibir o ``raw``
     (``formulario.prefill._texto_com_raw``) e para o aviso informativo
-    ``texto_sugerido_do_raw``; aqui ela vira pendência bloqueante
-    (``revisao_pendente``), não só aviso de tela.
+    ``texto_sugerido_do_raw``; aqui ela vira a pendência bloqueante
+    (``revisao_pendente``), que barra finalização/importação
+    (``dados_revisados``) — NÃO o salvar da tela ativa, que não consulta
+    ``pendencias()``.
     """
     if tipo_valor != 'texto' or not _FOLHAS_DE_TEXTO_DO_ATO.fullmatch(ponteiro):
         return False
