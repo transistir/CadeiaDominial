@@ -7,6 +7,7 @@ from dominial.models import Lancamento
 from .. import importacao, revisao
 from ..models import ImportacaoIA
 from ..rotulos import analisar_rotulo, resolver_tipo
+from . import casamento
 
 ESTADO_PENDENTE = 'pendente'
 ESTADO_IMPORTADO = 'importado'
@@ -20,7 +21,9 @@ class Resultado:
 
     ``situacao``: ``salvo`` | ``invalido`` (o service recusou; nada gravado) |
     ``duplicata`` (origem já existe em outra cadeia; nada gravado) |
-    ``ja_salvo`` | ``recusado`` (job/ato fora da revisão).
+    ``ja_salvo`` (ato importado na extração vigente, ou casamento ambíguo de
+    extração anterior — P7/RT §10.3, nada gravado) |
+    ``recusado`` (job/ato fora da revisão).
     """
 
     situacao: str
@@ -43,7 +46,7 @@ class Resultado:
 
 def atos_da_revisao(extracao, dados=None, linhas=None):
     """As abas da revisão, na ordem do A3: ``[{indice, chave, posicao, rotulo,
-    eh_inicio, estado, lancamento_id}]``.
+    eh_inicio, estado, lancamento_id, pode_ja_salvo, aviso}]``.
 
     ``eh_inicio`` marca o ato de início de matrícula ("Abertura"): a sidebar
     o exibe por ÚLTIMO (regra do dono, #370, 21/11), em qualquer posição que
@@ -55,42 +58,90 @@ def atos_da_revisao(extracao, dados=None, linhas=None):
     lançamento, vale a precedência da importação (``resolver_tipo``).
 
     ``importado`` = existe ``ImportacaoIA`` de um lançamento ATUAL (não
-    excluído) para a linha do ato NESTA extração. Lançamento excluído depois
-    deixa o rastro mas volta o ato a ``pendente`` — o revisor pode salvá-lo
-    de novo. Só lê o banco.
+    excluído) para a linha do ato NESTA extração, OU o ato casou com um
+    lançamento salvo por uma extração ANTERIOR do mesmo job (P7 do RT §10.3:
+    a reextração não pode duplicar ato já salvo — mesmo tipo efetivo e
+    número, ou, sem número, a mesma posição entre os atos daquele tipo).
+    Lançamento excluído depois deixa o rastro mas volta o ato a ``pendente``
+    — o revisor pode salvá-lo de novo. Empate no casamento não casa
+    automático: o ato segue ``pendente`` com ``pode_ja_salvo``/``aviso``
+    (regra 3 do RT — salvar de novo é recusado). Só lê o banco.
     """
     dados = dados if dados is not None else revisao._montar_dados(extracao)
     linhas = linhas if linhas is not None else importacao._linhas_por_chave(extracao)
-    salvos = dict(
+    vinculos = list(
         ImportacaoIA.objects.filter(
             ocr_job_id=extracao.ocr_job_id, modelo='Lancamento',
-            campo__extracao_id=extracao.pk, lancamento__isnull=False,
-        ).values_list('campo__chave', 'lancamento_id')
+            campo__isnull=False, lancamento__isnull=False,
+        ).values_list('campo__chave', 'campo__extracao_id', 'lancamento_id')
     )
-    # Uma leitura em lote para todos os atos — nunca uma por ato (N+1).
-    tipos_salvos = dict(
-        Lancamento.objects.filter(pk__in=list(salvos.values())).values_list(
-            'id', 'tipo__tipo',
-        )
-    )
-    atos = []
+    salvos = {
+        chave: lancamento_id
+        for chave, extracao_id, lancamento_id in vinculos
+        if extracao_id == extracao.pk
+    }
+    # Uma leitura em lote para todos os atos — nunca uma por ato (N+1). Valem
+    # para o vínculo direto (tipo da aba) e para o casamento da reextração.
+    lancamentos = {
+        lancamento_id: (tipo, numero)
+        for lancamento_id, tipo, numero in Lancamento.objects.filter(
+            pk__in={lancamento_id for _, _, lancamento_id in vinculos},
+        ).values_list('id', 'tipo__tipo', 'numero_lancamento')
+    }
+    montados = []
     for posicao, ato in enumerate(dados.atos, start=1):
         indice = int(ato.chave.rsplit('/', 1)[1])
         lancamento_id = salvos.get(ato.chave)
         analisado = analisar_rotulo(
             (revisao.rotulo_efetivo(ato.chave, linhas) or '').strip(),
         )
-        tipo = _tipo_efetivo(ato, analisado, tipos_salvos.get(lancamento_id))
-        atos.append({
+        tipo = _tipo_efetivo(
+            ato, analisado,
+            (lancamentos.get(lancamento_id) or (None, None))[0],
+        )
+        montados.append({
+            'posicao': posicao,
             'indice': indice,
             'chave': ato.chave,
-            'posicao': posicao,
-            'rotulo': _rotulo_da_aba(analisado, indice, tipo),
-            'eh_inicio': tipo == 'inicio_matricula',
+            'analisado': analisado,
+            'tipo': tipo,
+            'lancamento_id': lancamento_id,
+            'ato': ato,
+        })
+    casados, avisos = casamento.casar_com_anteriores(
+        extracao, vinculos, lancamentos,
+        [
+            (item['indice'], item['tipo'], _numero_do_ato(item), item['lancamento_id'] is not None)
+            for item in montados
+        ],
+    )
+    atos = []
+    for item in montados:
+        indice = item['indice']
+        lancamento_id = item['lancamento_id'] or casados.get(indice)
+        aviso = avisos.get(indice, '')
+        atos.append({
+            'indice': indice,
+            'chave': item['chave'],
+            'posicao': item['posicao'],
+            'rotulo': _rotulo_da_aba(item['analisado'], indice, item['tipo']),
+            'eh_inicio': item['tipo'] == 'inicio_matricula',
             'estado': ESTADO_IMPORTADO if lancamento_id else ESTADO_PENDENTE,
             'lancamento_id': lancamento_id,
+            'pode_ja_salvo': bool(aviso),
+            'aviso': aviso,
         })
     return atos
+
+
+def _numero_do_ato(item):
+    """Número do ato na extração vigente: o do rótulo R/Av ou, sem ele, o
+    número puro do campo revisado — a MESMA leitura do pré-preenchimento e
+    da gravação (``formulario._numero_simples``)."""
+    analisado = item['analisado']
+    if analisado.reconhecido and not analisado.eh_matricula and analisado.numero:
+        return analisado.numero
+    return importacao._numero_de_ato_do_campo(item['ato'].numero_lancamento)
 
 
 def _tipo_efetivo(ato, analisado, tipo_salvo):

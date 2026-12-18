@@ -11,6 +11,7 @@ from dominial.utils.criacao_automatica import sem_criacao_automatica
 
 from .. import estados, importacao, revisao, services
 from ..models import ImportacaoIA
+from . import casamento
 from .avisos_registrados import avisos_para_registrar
 from .bloqueios import bloqueios_do_post
 from .consulta import (
@@ -78,6 +79,15 @@ def salvar_ato(request, tis, imovel, documento, job, extracao, indice, *,
             # número, o service não barraria).
             return Resultado(
                 'ja_salvo', lancamento_id=atual['lancamento_id'],
+                restantes=_restantes(atos, indice),
+            )
+        if atual.get('pode_ja_salvo'):
+            # P7 (RT §10.3): casamento ambíguo — há lançamento candidato de
+            # extração anterior, mas nenhum casamento único. Recusa sem
+            # gravar: nunca duplicata em silêncio; o aviso da tela diz o
+            # que confiar antes de prosseguir.
+            return Resultado(
+                'ja_salvo', mensagem=casamento.MENSAGEM_PODE_JA_SALVO,
                 restantes=_restantes(atos, indice),
             )
 
