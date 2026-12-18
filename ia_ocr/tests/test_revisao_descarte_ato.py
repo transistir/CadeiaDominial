@@ -83,6 +83,36 @@ class DescartarAtoTest(DescarteAtoBase):
             ImportacaoIA.objects.filter(modelo='Lancamento').exists(),
         )
 
+    def test_descartar_ato_raiz_nao_gera_keyerror_em_atos_da_revisao(self):
+        """Revisão P1-2: descartada a linha raiz, o ato sai de ``dados.atos``
+        (``_contexto_revisao`` exclui o ramo) — a listagem da revisão NÃO
+        pode indexar ``por_dados`` pela chave descartada.
+
+        O ato raiz (índice 0) é o caso extremo: ele é o dono do ramo que
+        desapareceu de ``dados.atos``.
+        """
+        self._descartar(0)
+
+        atos = revisao_ato.atos_da_revisao(self.extracao)
+
+        self.assertEqual(
+            [(ato['indice'], ato['estado']) for ato in atos],
+            [(0, 'descartado'), (1, 'pendente'), (2, 'pendente')],
+        )
+        self.assertIsNone(atos[0]['lancamento_id'])
+
+    def test_descartar_ultimo_ato_nao_gera_keyerror_em_atos_da_revisao(self):
+        """P1-2, outro extremo: descartar o último ato (o job fecha
+        IMPORTADO) — a listagem continua sem KeyError."""
+        self._descartar(2)
+
+        atos = revisao_ato.atos_da_revisao(self.extracao)
+
+        self.assertEqual(
+            [(ato['indice'], ato['estado']) for ato in atos],
+            [(0, 'pendente'), (1, 'pendente'), (2, 'descartado')],
+        )
+
     def test_descartado_sai_das_pendencias_e_da_sidebar_continua(self):
         self._descartar(1)
 
