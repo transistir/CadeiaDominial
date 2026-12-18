@@ -22,11 +22,13 @@ class StubServicoOcr:
         tamanho_chunk_resposta=None,
         pausa_s=0,
         token_esperado=None,
+        manter_conexao=False,
     ):
         self._respostas = deque(respostas)
         self._lock = threading.Lock()
         self.tamanho_chunk_resposta = tamanho_chunk_resposta
         self.pausa_s = pausa_s
+        self.manter_conexao = manter_conexao
         # None mantém a checagem de presença (comportamento da I-1); um valor
         # concreto exige OUTRO token — o caminho do 401/UNAUTHORIZED do #259.
         self.token_esperado = token_esperado
@@ -49,7 +51,9 @@ class StubServicoOcr:
         stub = self
 
         class Handler(BaseHTTPRequestHandler):
-            protocol_version = 'HTTP/1.0'
+            protocol_version = (
+                'HTTP/1.1' if stub.manter_conexao else 'HTTP/1.0'
+            )
 
             def do_GET(self):
                 self._atender()
