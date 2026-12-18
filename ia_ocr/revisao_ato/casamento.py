@@ -70,29 +70,30 @@ def casar_com_anteriores(extracao, vinculos, lancamentos, atos_em_ordem):
         return {}, {}
 
     ordinais = _ordinais(atos_em_ordem)
-    casados = {}
-    avisos = {}
-    reclamados = defaultdict(list)
+    candidatos_por_ato = {}
+    reclamados = defaultdict(set)
     for indice, tipo, numero, direto in atos_em_ordem:
         if direto:
             continue
-        achados = _candidatos_do_ato(
+        achados = set(_candidatos_do_ato(
             candidatos, tipo, numero, ordinais.get((tipo, indice)),
-        )
+        ))
         if not achados:
             continue
-        if len(set(achados)) > 1:
-            # Regra 3: dois candidatos — não casa automático.
-            avisos[indice] = MENSAGEM_PODE_JA_SALVO
-            continue
-        casados[indice] = achados[0]
-        reclamados[achados[0]].append(indice)
-    for lancamento_id, indices in reclamados.items():
-        if len(indices) > 1:
-            # Casamento 1:1: um lançamento salvo não importa dois atos.
-            for indice in indices:
-                casados.pop(indice, None)
-                avisos[indice] = MENSAGEM_PODE_JA_SALVO
+        candidatos_por_ato[indice] = achados
+        for lancamento_id in achados:
+            reclamados[lancamento_id].add(indice)
+
+    casados = {}
+    avisos = {}
+    for indice, achados in candidatos_por_ato.items():
+        if len(achados) == 1:
+            lancamento_id = next(iter(achados))
+            if len(reclamados[lancamento_id]) == 1:
+                casados[indice] = lancamento_id
+                continue
+        # Regra 3: o ato ou o lançamento tem mais de uma reivindicação.
+        avisos[indice] = MENSAGEM_PODE_JA_SALVO
     return casados, avisos
 
 
