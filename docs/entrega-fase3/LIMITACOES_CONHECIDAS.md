@@ -16,8 +16,16 @@ afetam o uso ou a comprovação da Fase 3; o backlog geral do app é maior.
   e [#421](https://github.com/transistir/CadeiaDominial/issues/421).
 - **Textos muito grandes:** o diff por palavras ainda pode ter custo alto em
   entradas repetitivas; ver [#294](https://github.com/transistir/CadeiaDominial/issues/294).
-- **Aceite manual:** o aceite do bloco no documento de referência segue em
-  [#325](https://github.com/transistir/CadeiaDominial/issues/325).
+- **Área e data sem informação (#445):** a área sem informação já pode ser
+  registrada e é exibida como **S/I** na tela, na tabela da cadeia e nas exportações.
+  **0,0000** aparece somente quando o documento informa área zero. A data do
+  lançamento continua obrigatória. Torná-la opcional (nullable, com ajustes
+  de exibição e revisão) fica pós-contrato, pois `Lancamento.data` é `NOT
+  NULL` e há usos de `strftime` sem guarda em exibição e exportação.
+- **Reprocessar OCR:** o botão da tela de confirmação de texto só funciona
+  para job concluído e ainda não confirmado. Documento já confirmado/importado
+  exige novo upload do PDF para obter nova leitura.
+- **Aceite manual:** o aceite do bloco no documento de referência segue em [#325](https://github.com/transistir/CadeiaDominial/issues/325).
 
 ## Persistência e identidade
 

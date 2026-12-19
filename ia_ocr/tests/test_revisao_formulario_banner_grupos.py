@@ -48,6 +48,17 @@ class NumeroDivergenteTest(SimpleTestCase):
                     esperado,
                 )
 
+    def test_numero_sugerido_remove_ponto_e_zero_a_esquerda(self):
+        documento = SimpleNamespace(numero='M237')
+        payload = {'meta': {'numero_extraido': {
+            'raw': '1.234', 'normalized': '1.234',
+        }}}
+
+        self.assertEqual(
+            numero_divergente(SimpleNamespace(payload=payload), documento),
+            {'numero_divergente': {'cadastro': 'M237', 'extraido': '1234'}},
+        )
+
 
 class BannerGruposTest(RevisaoFormularioBase):
     def test_numero_divergente_aparece_no_banner_sem_chave_tecnica(self):

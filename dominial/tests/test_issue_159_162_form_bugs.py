@@ -127,13 +127,13 @@ class Issue159AreaHerancaTest(FormBugsBase):
                 "numero_lancamento": "2",
                 "numero_lancamento_simples": "2",
                 "data": "2020-03-03",
-                # JS copiaria o campo visível (que antes vinha "0") para o hidden;
-                # simulamos o resultado correto: hidden vazio.
                 "area": "",
             },
         )
         criado = Lancamento.objects.get(documento=self.documento, numero_lancamento="2")
         self.assertIsNone(criado.area)
+        detalhe = self.client.get(reverse("lancamento_detail", args=(self.tis.id, self.imovel.id, criado.id)))
+        self.assertContains(detalhe, "S/I")
 
 
 class Issue161OrigensNoReRenderTest(FormBugsBase):

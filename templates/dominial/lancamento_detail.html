@@ -137,12 +137,10 @@
                             </div>
                             {% endif %}
                             {% endwith %}
-                            {% if lancamento.area %}
                             <div class="info-item">
                                 <span class="info-label">Área</span>
-                                <span class="info-value">{{ lancamento.area|floatformat:4 }} ha</span>
+                                <span class="info-value">{% if lancamento.area != None %}{{ lancamento.area|area_ha }} ha{% else %}S/I{% endif %}</span>
                             </div>
-                            {% endif %}
                         </div>
                     </div>
                 </div>
@@ -165,12 +163,10 @@
                                 <span class="info-value">{{ lancamento.descricao }}</span>
                             </div>
                             {% endif %}
-                            {% if lancamento.area %}
                             <div class="info-item">
                                 <span class="info-label">Área</span>
-                                <span class="info-value">{{ lancamento.area|floatformat:4 }} ha</span>
+                                <span class="info-value">{% if lancamento.area != None %}{{ lancamento.area|area_ha }} ha{% else %}S/I{% endif %}</span>
                             </div>
-                            {% endif %}
                         </div>
                     </div>
                 </div>
@@ -181,12 +177,10 @@
                     </div>
                     <div class="card-content">
                         <div class="info-grid">
-                            {% if lancamento.area %}
                             <div class="info-item">
                                 <span class="info-label">Área</span>
-                                <span class="info-value">{{ lancamento.area|floatformat:4 }} ha</span>
+                                <span class="info-value">{% if lancamento.area != None %}{{ lancamento.area|area_ha }} ha{% else %}S/I{% endif %}</span>
                             </div>
-                            {% endif %}
                             {% if lancamento.origem %}
                             <div class="info-item full-width">
                                 <span class="info-label">Origem</span>
@@ -303,12 +297,10 @@
                                 <span class="info-value">{{ lancamento.descricao }}</span>
                             </div>
                             {% endif %}
-                            {% if lancamento.area %}
                             <div class="info-item">
                                 <span class="info-label">Área</span>
-                                <span class="info-value">{{ lancamento.area|floatformat:4 }} ha</span>
+                                <span class="info-value">{% if lancamento.area != None %}{{ lancamento.area|area_ha }} ha{% else %}S/I{% endif %}</span>
                             </div>
-                            {% endif %}
                         </div>
                     </div>
                 </div>
@@ -330,7 +322,7 @@
 
                 <!-- Transação (para Registro e outros tipos que tenham) -->
                 {% with titulo_limpo=lancamento.titulo|limpar_none:"" forma_limpa=lancamento.forma|limpar_none:"" descricao_limpa=lancamento.descricao|limpar_none:"" origem_limpa=lancamento.origem|limpar_none:"" observacoes_limpa=lancamento.observacoes|limpar_none:"" detalhes_limpos=lancamento.detalhes|limpar_none:"" livro_transacao_limpo=lancamento.livro_transacao|limpar_none:"" folha_transacao_limpa=lancamento.folha_transacao|limpar_none:"" %}
-                {% if lancamento.cartorio_transmissao_compat or livro_transacao_limpo or folha_transacao_limpa or lancamento.data_transacao or titulo_limpo or forma_limpa or descricao_limpa or lancamento.valor_transacao or lancamento.area or origem_limpa or observacoes_limpa or detalhes_limpos or lancamento.transmitente or lancamento.adquirente or lancamento.pessoas.all %}
+                {% if lancamento.cartorio_transmissao_compat or livro_transacao_limpo or folha_transacao_limpa or lancamento.data_transacao or titulo_limpo or forma_limpa or descricao_limpa or lancamento.valor_transacao or lancamento.area != None or origem_limpa or observacoes_limpa or detalhes_limpos or lancamento.transmitente or lancamento.adquirente or lancamento.pessoas.all %}
                 {% if lancamento.tipo.tipo != 'inicio_matricula' and lancamento.tipo.tipo != 'averbacao' %}
                 <div class="info-card">
                     <div class="card-header">
@@ -347,15 +339,13 @@
                             {% if lancamento.valor_transacao %}
                             <div class="info-item">
                                 <span class="info-label">Valor</span>
-                                <span class="info-value">R$ {{ lancamento.valor_transacao|floatformat:2 }}</span>
+                                <span class="info-value">R$ {{ lancamento.valor_transacao|numero_br:2 }}</span>
                             </div>
                             {% endif %}
-                            {% if lancamento.area %}
                             <div class="info-item">
                                 <span class="info-label">Área</span>
-                                <span class="info-value">{{ lancamento.area|floatformat:4 }} ha</span>
+                                <span class="info-value">{% if lancamento.area != None %}{{ lancamento.area|area_ha }} ha{% else %}S/I{% endif %}</span>
                             </div>
-                            {% endif %}
                             {% if lancamento.origem %}
                             <div class="info-item full-width">
                                 <span class="info-label">Origem</span>

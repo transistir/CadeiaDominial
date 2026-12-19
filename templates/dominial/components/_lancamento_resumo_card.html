@@ -82,7 +82,7 @@
         {% endif %}
 
         <div class="resumo-planilha-cell" role="cell">
-          {% if lancamento.area != None %}{{ lancamento.area|floatformat:"-2" }} ha{% else %}-{% endif %}
+          {% if lancamento.area != None %}{{ lancamento.area|area_ha }} ha{% else %}S/I{% endif %}
         </div>
         <div class="resumo-planilha-cell resumo-planilha-cell--origem" role="cell">
           {% if lancamento.origem %}{{ lancamento|origem_formatada_completa|safe }}{% else %}-{% endif %}

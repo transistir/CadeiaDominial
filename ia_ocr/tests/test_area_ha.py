@@ -108,10 +108,10 @@ class AreaHaPrefillTest(PrefillBase):
 
 
 class FormatarAreaHaTest(SimpleTestCase):
-    """Exibição em 4 casas; zero continua "-" (decisão de 10/09)."""
+    """Exibição em 4 casas; zero explícito aparece como 0,0000."""
 
     def test_quatro_casas_com_virgula(self):
         self.assertEqual(formatar_area_ha(Decimal('169.0940')), '169,0940')
 
-    def test_zero_exibe_traco(self):
-        self.assertEqual(formatar_area_ha(Decimal('0.0000')), '-')
+    def test_zero_exibe_zero_formatado(self):
+        self.assertEqual(formatar_area_ha(Decimal('0.0000')), '0,0000')

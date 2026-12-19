@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% load static %}
+{% load dominial_extras %}
 
 {% block title %}Lançamentos{% endblock %}
 
@@ -85,12 +86,10 @@
                         </div>
                     {% endif %}
 
-                    {% if lancamento.area %}
                         <div class="detalhe-item">
                             <div class="detalhe-label">Área</div>
-                            <div class="detalhe-valor">{{ lancamento.area }} ha</div>
+                            <div class="detalhe-valor">{% if lancamento.area != None %}{{ lancamento.area|area_ha }} ha{% else %}S/I{% endif %}</div>
                         </div>
-                    {% endif %}
                     {% if lancamento.detalhes %}
                         <div class="detalhe-item">
                             <div class="detalhe-label">Detalhes</div>

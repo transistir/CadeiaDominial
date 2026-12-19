@@ -8,11 +8,12 @@
     - area_id: ID personalizado para o campo (opcional, padrão: 'area')
 -->
 {% load static %}
+{% load dominial_extras %}
 <script src="{% static 'dominial/js/area_br.js' %}"></script>
 <div class="form-group">
     <label for="{{ area_id|default:'area' }}">Área (ha){% if area_obrigatorio %} *{% endif %}</label>
     <input type="text" name="area_{{ area_id|default:'area' }}" id="{{ area_id|default:'area' }}" step="0.0001" inputmode="decimal"
-           value="{% if modo_edicao and lancamento.area is not None %}{{ lancamento.area }}{% elif form_data and form_data.area is not None %}{{ form_data.area }}{% endif %}"
+           value="{% if modo_edicao and lancamento.area is not None %}{{ lancamento.area|area_input }}{% elif form_data and form_data.area is not None %}{{ form_data.area|area_input }}{% endif %}"
            placeholder="Ex: 150,5000">
     <small>Área em hectares com 4 casas decimais (opcional)</small>
 </div>
@@ -63,6 +64,11 @@
     }
 
     areaInput.addEventListener('input', validarArea);
-    areaInput.addEventListener('blur', validarArea);
+    areaInput.addEventListener('blur', function() {
+        if (window.normalizarAreaPtBr) {
+            areaInput.value = window.normalizarAreaPtBr(areaInput.value);
+        }
+        validarArea();
+    });
 })();
 </script> 

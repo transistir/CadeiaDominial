@@ -174,7 +174,7 @@
             <button type="submit" class="btn btn-success">Salvar Lançamento</button>
             <a href="{% url 'documento_detalhado' tis_id=tis.id imovel_id=imovel.id documento_id=documento.id %}" class="btn btn-secondary" id="ia-cancelar">Cancelar</a>
         </div>
-        <input type="hidden" name="area" id="area_hidden" value="{% if form_data and form_data.area is not None %}{{ form_data.area }}{% elif modo_edicao and lancamento.area is not None %}{{ lancamento.area }}{% endif %}">
+        <input type="hidden" name="area" id="area_hidden" value="{% if form_data and form_data.area is not None %}{{ form_data.area|area_input }}{% elif modo_edicao and lancamento.area is not None %}{{ lancamento.area|area_input }}{% endif %}">
         {% if revisao_ia %}
         {# #341, M2: identidade da extração que preencheu ESTA página — o POST #}
         {# é recusado se a vigente já for outra (reextração no meio da revisão). #}
@@ -385,12 +385,14 @@
                 const primary = document.getElementById(primaryId);
                 if (primary && primary.offsetParent !== null) {
                     valor = (primary.value || '').trim();
+                    if (window.normalizarAreaPtBr) {
+                        valor = window.normalizarAreaPtBr(valor);
+                        primary.value = valor;
+                    }
                 }
             }
-
-            // #396: envia o texto como o usuário digitou. O backend tem o
-            // parser único (Decimal, milhar × decimal). Trocar a primeira
-            // vírgula aqui quebrava `1.234,5678` e aceitava `1.000` como 1 ha.
+            // #396: envia texto normalizado só quando inequívoco; o parser
+            // único rejeita `1.000` e continua autoridade.
             areaHidden.value = valor;
         });
     })();

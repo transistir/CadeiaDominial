@@ -159,7 +159,7 @@
                                                 </td>
                                             {% endif %}
                                             <!-- Restante -->
-                                            <td>{{ lancamento.area|default_if_none:"-" }}</td>
+                                            <td>{{ lancamento.area|area_ha }}</td>
                                             <td>{{ lancamento|origem_formatada_completa|safe|default_if_none:"-" }}</td>
                                             <td>{{ lancamento.observacoes|default_if_none:"-" }}</td>
                                         </tr>

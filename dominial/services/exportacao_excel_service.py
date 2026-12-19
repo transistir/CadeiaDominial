@@ -422,12 +422,9 @@ def escrever_secao_documentos(ws, cadeia_completa, linha_inicial, estilos=None):
                     ).border = border
 
                 # Área, Origem, Observações
-                # Issue #13: a área usa `formatar_area_ha`, que formata no
-                # padrão pt-BR (4 casas decimais, ex. "1234,5678") e já
-                # devolve "-" para None — por isso o `if ... is not None
-                # else "-"` de antes não é mais necessário aqui. O export
-                # por imóvel herda esta mesma formatação por compartilhar
-                # este renderer.
+                # Issue #13/#446: a área usa `formatar_area_ha`, que formata no
+                # padrão pt-BR (4 casas decimais, ex. "1234,5678") e devolve
+                # "S/I" quando não há informação.
                 escrever_celula_segura(
                     ws, row, 14, formatar_area_ha(lancamento.area)
                 ).border = border

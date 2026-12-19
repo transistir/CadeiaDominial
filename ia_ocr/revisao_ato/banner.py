@@ -18,6 +18,7 @@ from dominial.models import LancamentoTipo
 from .. import importacao, revisao
 from ..classe_pendencia import eh_bloqueante
 from ..formulario import input_do_campo
+from ..formulario.numeros import normalizar_numero_sugerido
 from .bloqueios import (
     MOTIVO_AREA_SEM_DECISAO, _descarte_efetivo, bloqueios_do_post_itens,
     bloqueios_do_prefill,
@@ -37,9 +38,9 @@ def numero_divergente(extracao, documento):
     raw = numero.get('raw')
     normalized = numero.get('normalized')
     if isinstance(raw, str):
-        raw = raw.strip()
+        raw = normalizar_numero_sugerido(raw.strip())
     if isinstance(normalized, str):
-        normalized = normalized.strip()
+        normalized = normalizar_numero_sugerido(normalized.strip())
     extraido = raw or normalized
     if extraido in (None, ''):
         return {}

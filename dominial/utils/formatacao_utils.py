@@ -315,50 +315,35 @@ def formatar_telefone(telefone):
         return telefone
 
 
-def formatar_valor_monetario(valor):
-    """
-    Formata um valor monetário no padrão brasileiro
-    """
-    if valor is None:
-        return "R$ 0,00"
-    
-    try:
-        return f"R$ {valor:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-    except (ValueError, TypeError):
-        return "R$ 0,00"
-
-
-def formatar_area_ha(area, padrao="-"):
-    """
-    Formata o campo `Lancamento.area` no padrão brasileiro, com 4 casas
-    decimais, vírgula como separador decimal e sem separador de milhar
-    (ex.: "1234,5678"). NÃO adiciona sufixo " ha" — usada na coluna
-    "Área (ha)" das tabelas HTML da Cadeia Dominial Geral e do Documento
-    Detalhado (issue #13), cujo cabeçalho já indica a unidade. É só
-    formatação de exibição: o valor persistido no banco não é alterado.
-
-    - `None` ou string vazia retornam `padrao` (default "-").
-    - Valor que, convertido, é igual a zero (ex.: `Decimal("0")`,
-      `Decimal("0.0000")`, `0`, `0.0`, `"0"`) também retorna `padrao`:
-      por decisão de produto (Hiure, 10/09/2026) área zerada é exibida
-      como "-", e não como "0,0000" (issue #13).
-    - Valor não convertível para número (ex.: texto não numérico) também
-      retorna `padrao`, sem levantar exceção.
-    - A conversão usa `Decimal(str(valor))` para evitar ruído binário de
-      `float` (mesma técnica de `formatar_valor_monetario`, acima).
-    """
-    if area is None or area == "":
+def formatar_numero_br(valor, casas, padrao=""):
+    """Formata número canônico no padrão BR, sem milhar e com casas fixas."""
+    if valor is None or valor == "":
         return padrao
-
     try:
-        valor = Decimal(str(area))
+        casas = int(casas)
+        if casas < 0:
+            return padrao
+        numero = Decimal(str(valor))
     except (InvalidOperation, TypeError, ValueError):
         return padrao
-
-    if not valor.is_finite() or valor == 0:
+    if not numero.is_finite():
         return padrao
+    return f"{numero:.{casas}f}".replace(".", ",")
 
-    return f"{valor:.4f}".replace(".", ",")
+
+def formatar_valor_monetario(valor):
+    """Formata moeda em ``R$ 1234,56``, sem separador de milhar."""
+    numero = formatar_numero_br(valor, 2, None)
+    return f"R$ {numero}" if numero is not None else "R$ 0,00"
+
+
+def formatar_area_ha(area, padrao="S/I"):
+    """Formata área em hectares com quatro casas e vírgula decimal.
+
+    É apenas exibição: o valor persistido não é alterado. Zero explícito é
+    ``0,0000``; ``None``, vazio e valores inválidos retornam ``padrao``.
+    """
+    return formatar_numero_br(area, 4, padrao)
 
 
 def normalizar_texto_opcional(valor, padrao=None):

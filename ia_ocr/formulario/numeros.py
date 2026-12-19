@@ -1,11 +1,29 @@
 """Números do ato: simples (do rótulo), composto (gerador do POST) e legível."""
 
+import re
 from decimal import Decimal, InvalidOperation
 from types import SimpleNamespace
 
 from dominial.services.lancamento_form_service import LancamentoFormService
 
 from .. import importacao
+
+_NUMERO_SUGERIDO = re.compile(r'^\d+$|^\d{1,3}(?:\.\d{3})+$')
+
+
+def normalizar_numero_sugerido(valor):
+    """Normaliza só dígitos com pontos; texto misto permanece intocado.
+
+    Este helper é exclusivo do valor exibido como sugestão A3. Não substitui
+    ``normalizar_numero_documento``, que preserva pontuação e zeros para
+    identidade/casamento registral.
+    """
+    if not isinstance(valor, str):
+        return valor
+    texto = valor.strip()
+    if not _NUMERO_SUGERIDO.fullmatch(texto):
+        return valor
+    return texto.replace('.', '').lstrip('0') or '0'
 
 
 def _numero_simples(chave, rotulo, ato):

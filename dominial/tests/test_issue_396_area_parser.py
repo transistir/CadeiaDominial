@@ -59,6 +59,11 @@ class ParseAreaBrTest(SimpleTestCase):
         self.assertEqual(parse_area_br("0.012"), Decimal("0.0120"))
         self.assertEqual(parse_area_br("0,012"), Decimal("0.0120"))
 
+    def test_zeros_a_esquerda_preservam_entrada_valida(self):
+        self.assertEqual(parse_area_br("001,234"), Decimal("1.2340"))
+        self.assertEqual(parse_area_br("00012.345"), Decimal("12.3450"))
+        self.assertEqual(parse_area_br("0.001,234"), Decimal("1.2340"))
+
     def test_quatro_casas_nao_formam_grupo_de_milhar(self):
         self.assertEqual(parse_area_br("1,2345"), Decimal("1.2345"))
         self.assertEqual(parse_area_br("1.2345"), Decimal("1.2345"))
@@ -226,7 +231,7 @@ class AreaViewTest(TestCase):
         # Round-trip: a tela de edição devolve o valor exibido e o parser o
         # re-aceita sem mudar a magnitude.
         pagina = self.client.get(url)
-        self.assertContains(pagina, "1234.5678")
+        self.assertContains(pagina, "1234,5678")
         payload["area"] = "1234.5678"
         segunda = self.client.post(url, payload)
         self.assertEqual(segunda.status_code, 302)

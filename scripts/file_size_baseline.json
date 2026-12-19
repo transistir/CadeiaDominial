@@ -5,7 +5,7 @@
     "dominial/management/commands/relatorio_cartorios_suspeitos.py": 893,
     "dominial/services/cadeia_completa_service.py": 545,
     "dominial/services/cadeia_dominial_tabela_service.py": 628,
-    "dominial/services/exportacao_excel_service.py": 535,
+    "dominial/services/exportacao_excel_service.py": 532,
     "dominial/services/hierarquia_arvore_service.py": 506,
     "dominial/services/lancamento_campos_service.py": 494,
     "dominial/services/lancamento_criacao_service.py": 683,
@@ -19,7 +19,7 @@
     "dominial/tests/test_issue_144_origem_cartorio.py": 1047,
     "dominial/tests/test_issue_157_transmissao_persistencia.py": 449,
     "dominial/tests/test_issue_159_162_form_bugs.py": 596,
-    "dominial/tests/test_issue_179_xls_consolidado_tis.py": 1030,
+    "dominial/tests/test_issue_179_xls_consolidado_tis.py": 1028,
     "dominial/tests/test_issue_187_cartorio_hidden_stale.py": 448,
     "dominial/tests/test_issue_201_origens_cadeia_tabela.py": 537,
     "dominial/tests/test_issue_201b_ordem_cadeia.py": 1219,
@@ -42,12 +42,12 @@
     "static/dominial/css/imovel_form.css": 628,
     "static/dominial/css/lancamento_detail.css": 533,
     "static/dominial/css/tis_detail.css": 532,
-    "static/dominial/js/cadeia_dominial_tabela.js": 1233,
+    "static/dominial/js/cadeia_dominial_tabela.js": 1231,
     "static/dominial/js/cartorio_verificacao.js": 511,
     "static/dominial/js/lancamento_form.js": 1251,
     "static/dominial/js/ocr_card.js": 413,
     "static/dominial/js/origem_simples.js": 954,
     "templates/dominial/cadeia_dominial_tabela.html": 452,
-    "templates/dominial/lancamento_detail.html": 625
+    "templates/dominial/lancamento_detail.html": 615
   }
 }
