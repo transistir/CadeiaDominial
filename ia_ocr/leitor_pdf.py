@@ -51,6 +51,33 @@ def _erro(codigo, mensagem):
     return OcrBackendError(codigo, mensagem)
 
 
+def _extrair_texto_em_ordem_de_layout(pagina):
+    """Extrai o texto respeitando a ordem visual da página.
+
+    O ``extract_text()`` padrão do pypdf percorre o fluxo de conteúdo do
+    PDF, não a posição na página: spans com fonte própria (rótulos em
+    negrito, ex. "DO ADQUIRENTE:") caem em linha própria ou colados ao
+    trecho anterior, fora da ordem de leitura — bug observado em
+    transcrições digitadas na homologação. O modo ``layout`` usa a
+    geometria e mantém o rótulo na linha de que faz parte. Espaços
+    repetidos gerados pela grade de layout são colapsados e as linhas
+    ficam aparadas.
+    """
+    try:
+        texto = pagina.extract_text(extraction_mode='layout')
+    except (TypeError, ValueError):
+        # pypdf sem suporte ao modo layout (versão antiga): fallback ao
+        # padrão preserva o comportamento anterior.
+        texto = pagina.extract_text()
+    if not isinstance(texto, str):
+        return texto
+    return '\n'.join(
+        linha for linha in
+        (' '.join(linha.split()) for linha in texto.splitlines())
+        if linha
+    )
+
+
 def _inspecao_inconclusiva(tamanho_bytes):
     """PDF cifrado que o provider local não consegue abrir: o serviço decide."""
     return InspecaoPdf(
@@ -194,7 +221,7 @@ def inspecionar_pdf(
                     if indice:
                         _conferir_prazo(prazo)
                     try:
-                        texto = pagina.extract_text()
+                        texto = _extrair_texto_em_ordem_de_layout(pagina)
                     except Exception:
                         extraidos.append(None)
                         break
