@@ -332,9 +332,19 @@ def formatar_numero_br(valor, casas, padrao=""):
 
 
 def formatar_valor_monetario(valor):
-    """Formata moeda em ``R$ 1234,56``, sem separador de milhar."""
-    numero = formatar_numero_br(valor, 2, None)
-    return f"R$ {numero}" if numero is not None else "R$ 0,00"
+    """Formata valor monetário em reais com milhar e padrão decimal BR.
+
+    ``None`` e valores inválidos aparecem como ``R$ 0,00``. O separador de
+    milhar é ponto e o separador decimal é vírgula, por exemplo,
+    ``R$ 1.300,00``.
+    """
+    if valor is None:
+        return "R$ 0,00"
+
+    try:
+        return f"R$ {valor:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    except (ValueError, TypeError):
+        return "R$ 0,00"
 
 
 def formatar_area_ha(area, padrao="S/I"):

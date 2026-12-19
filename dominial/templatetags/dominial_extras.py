@@ -7,6 +7,7 @@ from dominial.utils.formatacao_utils import (
     abreviar_cartorio as _abreviar_cartorio,
     formatar_area_ha as _formatar_area_ha,
     formatar_numero_br as _formatar_numero_br,
+    formatar_valor_monetario as _formatar_valor_monetario,
     formatar_origem_completa,
 )
 from dominial.services.observacoes_analise import (
@@ -39,6 +40,12 @@ def area_ha(valor, padrao="S/I"):
 def numero_br(valor, casas=2):
     """Formata valor/quantia no padrão BR, sem milhar."""
     return _formatar_numero_br(valor, casas)
+
+@register.filter
+def valor_monetario(valor):
+    """Formata moeda em reais com milhar e padrão decimal brasileiro."""
+    return _formatar_valor_monetario(valor)
+
 
 @register.filter
 def nome_autor(user):
