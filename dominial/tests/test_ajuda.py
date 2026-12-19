@@ -46,10 +46,13 @@ class AjudaPageTest(TestCase):
             'S/I',
             'novo upload',
             '3–4 analistas',
-            'data',
+            'Data “sem informação”',
         ):
             with self.subTest(texto=texto):
                 self.assertContains(resposta, texto)
+
+        self.assertContains(resposta, 'Sair sem salvar (Cancelar)')
+        self.assertNotContains(resposta, 'Cancelar descarta os atos não salvos')
 
     def test_pagina_inicial_autenticada_tem_link_para_ajuda(self):
         resposta = self.client.get(reverse('home'))
