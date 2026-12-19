@@ -11,6 +11,7 @@ from . import casamento
 
 ESTADO_PENDENTE = 'pendente'
 ESTADO_IMPORTADO = 'importado'
+ESTADO_DESCARTADO = 'descartado'
 
 _PREFIXO_DA_ABA = {'registro': 'R', 'averbacao': 'Av'}
 
@@ -66,6 +67,15 @@ def atos_da_revisao(extracao, dados=None, linhas=None):
     — o revisor pode salvá-lo de novo. Empate no casamento não casa
     automático: o ato segue ``pendente`` com ``pode_ja_salvo``/``aviso``
     (regra 3 do RT — salvar de novo é recusado). Só lê o banco.
+
+    ``descartado`` (ajustes pós-entrega: "não lançar") = a LINHA RAIZ
+    ``/acts/N`` está com ``status_revisao='descartado'`` (``aplicar_linha``
+    com ``incluir=False``, sem coluna nova). O ato descartado CONTINUA na
+    lista — a sidebar o mostra como "não lançar" — mas sai do casamento da
+    reextração (a decisão do revisor nesta extração vence; o P7 não o
+    ressuscita) e não é ``pendente`` nem ``importado``: não conta para
+    ``proximo_pendente`` nem para ``_restantes``. Em ``pendencias``/``dados
+    _revisados`` ele já não aparece (``_contexto_revisao`` exclui o ramo).
     """
     dados = dados if dados is not None else revisao._montar_dados(extracao)
     linhas = linhas if linhas is not None else importacao._linhas_por_chave(extracao)
@@ -88,37 +98,65 @@ def atos_da_revisao(extracao, dados=None, linhas=None):
             pk__in={lancamento_id for _, _, lancamento_id in vinculos},
         ).values_list('id', 'tipo__tipo', 'numero_lancamento')
     }
+    descartados = {
+        campo.chave for campo in linhas.values()
+        if campo.tipo_valor == 'ato' and campo.status_revisao == 'descartado'
+    }
+    # O tipo do descartado usa o MESMO resolvedor da tela (``resolucoes_de
+    # _tipo``), que resolve no contexto que ignora só o descarte do próprio
+    # ato — uma leitura única de ``extracao.campos``, só quando há descarte.
+    resolucoes = revisao.resolucoes_de_tipo(extracao) if descartados else {}
+    por_dados = {ato.chave: ato for ato in dados.atos}
     montados = []
-    for posicao, ato in enumerate(dados.atos, start=1):
-        indice = int(ato.chave.rsplit('/', 1)[1])
-        lancamento_id = salvos.get(ato.chave)
+    for posicao, bruto in enumerate(_ordem_dos_atos(extracao, linhas), start=1):
+        chave = bruto.chave
+        indice = int(chave.rsplit('/', 1)[1])
+        lancamento_id = salvos.get(chave)
         analisado = analisar_rotulo(
-            (revisao.rotulo_efetivo(ato.chave, linhas) or '').strip(),
+            (revisao.rotulo_efetivo(chave, linhas) or '').strip(),
         )
-        tipo = _tipo_efetivo(
-            ato, analisado,
-            (lancamentos.get(lancamento_id) or (None, None))[0],
-        )
+        if chave in descartados:
+            tipo = resolucoes.get(chave, (None, None))[0]
+        else:
+            tipo = _tipo_efetivo(
+                por_dados[chave], analisado,
+                (lancamentos.get(lancamento_id) or (None, None))[0],
+            )
         montados.append({
             'posicao': posicao,
             'indice': indice,
-            'chave': ato.chave,
+            'chave': chave,
             'analisado': analisado,
             'tipo': tipo,
-            'lancamento_id': lancamento_id,
-            'ato': ato,
+            'lancamento_id': None if chave in descartados else lancamento_id,
+            'ato': por_dados.get(chave),
+            'descartado': chave in descartados,
         })
     casados, avisos = casamento.casar_com_anteriores(
         extracao, vinculos, lancamentos,
         [
-            (item['indice'], item['tipo'], _numero_do_ato(item), item['lancamento_id'] is not None)
+            (
+                item['indice'],
+                item['tipo'],
+                None if item['descartado'] else _numero_do_ato(item),
+                # Descarte NÃO apaga posição (P1 Greptile): o ato descartado
+                # entra na contagem de ordinais (mesma régua do lado salvo,
+                # que conta todos os atos do documento) e sai do casamento
+                # pelo mesmo atalho do vínculo direto — não reivindica
+                # candidato nem gera aviso, e os índices seguintes não
+                # escorregam de posição.
+                item['descartado'] or item['lancamento_id'] is not None,
+            )
             for item in montados
         ],
     )
     atos = []
     for item in montados:
         indice = item['indice']
-        lancamento_id = item['lancamento_id'] or casados.get(indice)
+        lancamento_id = (
+            None if item['descartado']
+            else item['lancamento_id'] or casados.get(indice)
+        )
         aviso = avisos.get(indice, '')
         atos.append({
             'indice': indice,
@@ -126,12 +164,37 @@ def atos_da_revisao(extracao, dados=None, linhas=None):
             'posicao': item['posicao'],
             'rotulo': _rotulo_da_aba(item['analisado'], indice, item['tipo']),
             'eh_inicio': item['tipo'] == 'inicio_matricula',
-            'estado': ESTADO_IMPORTADO if lancamento_id else ESTADO_PENDENTE,
+            'estado': (
+                ESTADO_DESCARTADO if item['descartado']
+                else ESTADO_IMPORTADO if lancamento_id else ESTADO_PENDENTE
+            ),
             'lancamento_id': lancamento_id,
             'pode_ja_salvo': bool(aviso),
             'aviso': aviso,
         })
     return atos
+
+
+def _ordem_dos_atos(extracao, linhas):
+    """Os campos-raiz de ato, na MESMA ordem de ``dados.atos``.
+
+    ``_montar_dados`` ordena por ``(ordem do A3, índice)``; os descartados
+    não estão lá (o ramo sai de ``_contexto_revisao``), então a ordem é
+    refeita aqui pela MESMA chave lida do payload — a posição de cada ato,
+    descartado inclusive, segue a do documento.
+    """
+    payload = extracao.payload_servico or extracao.payload
+    atos_payload = payload.get('acts') or []
+
+    def ordem(campo):
+        indice = int(campo.chave.rsplit('/', 1)[1])
+        metadados = atos_payload[indice] if indice < len(atos_payload) else {}
+        return (metadados.get('ordem', indice + 1), indice)
+
+    return sorted(
+        (campo for campo in linhas.values() if campo.tipo_valor == 'ato'),
+        key=ordem,
+    )
 
 
 def _numero_do_ato(item):

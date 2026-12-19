@@ -39,6 +39,7 @@ from dominial.services.lancamento_service import LancamentoService
 
 from .casamento import MENSAGEM_PODE_JA_SALVO, casar_com_anteriores
 from .consulta import (
+    ESTADO_DESCARTADO,
     ESTADO_IMPORTADO,
     ESTADO_PENDENTE,
     Resultado,
@@ -66,7 +67,14 @@ from .bloqueios import (
     bloqueios_do_prefill,
 )
 from .banner import avisos_do_formulario, grupos_do_banner, numero_divergente
+from .descarte import (
+    MENSAGEM_DESCARTE_DE_IMPORTADO,
+    MENSAGEM_REABRIR_NAO_DESCARTADO,
+    descartar_ato,
+    reabrir_ato,
+)
 from .salvar import (
+    MENSAGEM_ATO_DESCARTADO,
     MENSAGEM_ATO_FORA_DA_REVISAO,
     MENSAGEM_JOB_FORA_DE_REVISAO,
     MOTIVO_TRANSICAO,
@@ -77,18 +85,22 @@ from .salvar import (
 
 __all__ = [
     'CHAVE_SESSAO',
+    'ESTADO_DESCARTADO',
     'ESTADO_IMPORTADO',
     'ESTADO_PENDENTE',
     'FORA_DO_RASCUNHO',
     'LIMITE_EXTRACOES_NO_RASCUNHO',
     'LancamentoService',
     'MENSAGEM_AREA_SEM_DECISAO',
+    'MENSAGEM_ATO_DESCARTADO',
     'MENSAGEM_ATO_FORA_DA_REVISAO',
+    'MENSAGEM_DESCARTE_DE_IMPORTADO',
     'MENSAGEM_CARTORIO_NAO_CADASTRADO',
     'MENSAGEM_DATA_ABERTURA',
     'MENSAGEM_INICIO_SEM_ORIGEM',
     'MENSAGEM_JOB_FORA_DE_REVISAO',
     'MENSAGEM_PODE_JA_SALVO',
+    'MENSAGEM_REABRIR_NAO_DESCARTADO',
     'MOTIVO_TRANSICAO',
     'numero_divergente',
     'Resultado',
@@ -102,6 +114,7 @@ __all__ = [
     'bloqueios_do_post',
     'bloqueios_do_post_itens',
     'bloqueios_do_prefill',
+    'descartar_ato',
     'grupos_do_banner',
     'estado_do_formulario',
     'estados',
@@ -110,6 +123,7 @@ __all__ = [
     'limpar_rascunho',
     'proximo_pendente',
     'rascunho_do_ato',
+    'reabrir_ato',
     'revisao',
     'salvar_ato',
     'services',

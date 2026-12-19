@@ -15,6 +15,7 @@ from . import casamento
 from .avisos_registrados import avisos_para_registrar
 from .bloqueios import bloqueios_do_post
 from .consulta import (
+    ESTADO_DESCARTADO,
     ESTADO_IMPORTADO,
     ESTADO_PENDENTE,
     Resultado,
@@ -28,6 +29,10 @@ MENSAGEM_JOB_FORA_DE_REVISAO = (
 )
 MENSAGEM_ATO_FORA_DA_REVISAO = (
     'Este ato não faz mais parte da revisão. Nada foi gravado.'
+)
+MENSAGEM_ATO_DESCARTADO = (
+    'Este ato foi marcado como "não lançar". Reinclua-o antes de salvar. '
+    'Nada foi gravado.'
 )
 
 
@@ -79,6 +84,14 @@ def salvar_ato(request, tis, imovel, documento, job, extracao, indice, *,
             # número, o service não barraria).
             return Resultado(
                 'ja_salvo', lancamento_id=atual['lancamento_id'],
+                restantes=_restantes(atos, indice),
+            )
+        if atual['estado'] == ESTADO_DESCARTADO:
+            # "Não lançar" (ajustes pós-entrega): a decisão do revisor vale —
+            # salvar o ato descartado não reabre implicitamente; a página do
+            # ato descartado é que oferece "Reincluir este ato".
+            return Resultado(
+                'recusado', mensagem=MENSAGEM_ATO_DESCARTADO,
                 restantes=_restantes(atos, indice),
             )
         if atual.get('pode_ja_salvo'):

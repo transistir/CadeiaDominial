@@ -27,7 +27,6 @@ chega ao ``assertLogs('ia_ocr.views', level='ERROR')`` dos testes por
 propagação ao logger pai.
 """
 import logging
-import re
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -41,11 +40,14 @@ from dominial.models import Cartorios, Pessoas
 from dominial.services.lancamento_service import LancamentoService
 from dominial.views.lancamento_views import _build_novo_lancamento_context
 
-from .. import estados, formulario, revisao_ato, services, views
+from .. import formulario, revisao_ato, services, views
 from ..models import OcrJob
 from .jobs import _contexto_job, _kwargs_job
-from .resposta import _url_tela
-from .revisar_extras import _url_documento, mostrar_duplicata
+from .resposta import _url_ato, _url_entrada, _url_tela
+from .revisar_descarte import descartar, mostrar_ato_descartado, reabrir
+from .revisar_extras import (
+    _destino_da_navegacao, _fora_da_revisao, _url_documento, mostrar_duplicata,
+)
 from .revisar_sem_atos import destino_sem_atos
 
 logger = logging.getLogger(__name__)
@@ -65,33 +67,6 @@ MENSAGEM_REVISAO_CONCLUIDA = (
 MENSAGEM_EXTRACAO_TROCOU = (
     '⚠️ A extração deste documento mudou; recarregue a revisão. Nada foi gravado.'
 )
-
-
-def _url_ato(kwargs_job, indice):
-    return reverse('revisar_ato_ocr', kwargs={**kwargs_job, 'indice': indice})
-
-
-def _url_entrada(kwargs_job):
-    return reverse('revisar_job_ocr', kwargs=kwargs_job)
-
-
-def _fora_da_revisao(request, tis, imovel, documento, job, kwargs_job):
-    """Redirect de quem chega em job que não está em revisão; ``None`` se está."""
-    if job.status in (estados.EXTRAIDO, estados.REVISADO):
-        return None
-    if job.status == estados.IMPORTADO:
-        messages.info(request, 'A revisão desta extração já foi concluída.')
-        return redirect(_url_documento(tis, imovel, documento))
-    messages.info(request, 'Extraia os campos antes de revisá-los.')
-    return redirect(_url_tela(kwargs_job))
-
-
-def _destino_da_navegacao(bruto, atos):
-    """Índice pedido em ``_ir_para`` se for de um ato da revisão; senão ``None``."""
-    if bruto is None or not re.fullmatch(r'[0-9]{1,6}', bruto):
-        return None
-    pedido = int(bruto)
-    return pedido if any(ato['indice'] == pedido for ato in atos) else None
 
 
 def _extracao_trocada_no_post(request, job, extracao, kwargs_job):
@@ -196,8 +171,24 @@ def revisar_ato_ocr(request, tis_id, imovel_id, documento_id, job_id, indice):
     if request.method == 'POST':
         if '_ir_para' in request.POST:
             return _navegar_entre_atos(request, extracao, kwargs_job, indice)
+        if request.POST.get('_descartar_ato') == '1':
+            # "Não lançar" (ajustes pós-entrega), ANTES de qualquer salvamento.
+            return descartar(
+                request, tis, imovel, documento, job, extracao, kwargs_job, ato,
+            )
+        if request.POST.get('_reabrir_ato') == '1':
+            return reabrir(
+                request, tis, imovel, documento, job, extracao, kwargs_job, ato,
+            )
         return _salvar_ato(
             request, tis, imovel, documento, job, extracao, kwargs_job, atos, ato,
+        )
+
+    if ato['estado'] == revisao_ato.ESTADO_DESCARTADO:
+        # "Não lançar": página própria de reinclusão (sem formulário — o
+        # prefill levanta AtoInexistente para o ato fora do contexto).
+        return mostrar_ato_descartado(
+            request, tis, imovel, documento, extracao, kwargs_job, atos, ato,
         )
 
     if ato['estado'] == revisao_ato.ESTADO_IMPORTADO:
@@ -390,6 +381,10 @@ def _mostrar_ato(request, tis, imovel, documento, job, extracao, kwargs_job,
             'descartar_area': bool(
                 rascunho is not None
                 and rascunho.get('descartar_area') == '1'
+            ),
+            'nao_lancar': bool(
+                rascunho is not None
+                and rascunho.get('_descartar_ato') == '1'
             ),
             'restaurado': restaurado,
             'url_texto': _url_tela(kwargs_job),

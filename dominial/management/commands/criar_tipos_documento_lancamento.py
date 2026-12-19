@@ -31,7 +31,8 @@ class Command(BaseCommand):
                 'requer_data_origem': False,
                 'requer_forma': True,
                 'requer_descricao': True,
-                'requer_observacao': True
+                # A observação é do analista (D9, #427): opcional, nunca avisa.
+                'requer_observacao': False
             },
             {
                 'tipo': 'registro',
@@ -44,7 +45,7 @@ class Command(BaseCommand):
                 'requer_data_origem': True,
                 'requer_forma': True,
                 'requer_descricao': False,
-                'requer_observacao': True
+                'requer_observacao': False
             },
             {
                 'tipo': 'inicio_matricula',
@@ -55,9 +56,12 @@ class Command(BaseCommand):
                 'requer_livro_origem': False,
                 'requer_folha_origem': False,
                 'requer_data_origem': False,
-                'requer_forma': True,
+                # Não há transmissão no início de matrícula: "forma" não se
+                # aplica e o aviso saía sempre (feedback pós-entrega). As
+                # linhas já existentes são corrigidas pela migração 0062.
+                'requer_forma': False,
                 'requer_descricao': True,
-                'requer_observacao': True
+                'requer_observacao': False
             }
         ]
 

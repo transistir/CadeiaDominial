@@ -167,7 +167,10 @@ def avisos(extracao, documentos_queryset=None) -> list[dict]:
             continue
         for flag, caminho in (
             ('requer_forma', 'forma'),
-            ('requer_observacao', 'observacoes'),
+            # A observação é opcional e NUNCA avisa (feedback dos analistas):
+            # o campo é do analista (D9, #427), não do documento — o par
+            # ``('requer_observacao', 'observacoes')`` saiu daqui e o motivo
+            # deixou de existir.
             ('requer_livro_origem', 'origem/livro'),
             ('requer_folha_origem', 'origem/folha'),
             ('requer_data_origem', 'origem/data'),

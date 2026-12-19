@@ -222,6 +222,59 @@
         }
     }
 
+    // --- 4. Saída e "não lançar" com confirmação --------------------------
+    //
+    // Ajustes pós-entrega dos analistas: cancelar a revisão perde os atos
+    // não confirmados (o rascunho da sessão não volta sozinho para a tela do
+    // documento), então o clique no "Cancelar" pergunta antes de sair; e
+    // marcar "Não lançar este ato" no banner confirma o descarte. O confirm
+    // é da JANELA passada ao iniciar — os testes injetam o dele. A
+    // neutralização do window.alert na navegação por abas (navegarPara) não
+    // muda; o descarte se distingue dela pelo evento REAL de submit
+    // (isTrusted), porque a navegação dispara um submit sintético só para
+    // os handlers do formulário manual rodarem.
+
+    var MENSAGEM_CANCELAR = (
+        'Os atos não confirmados serão perdidos. Deseja sair?'
+    );
+    var MENSAGEM_NAO_LANCAR = (
+        'Este ato não será lançado e deixará de contar como pendência. Confirmar?'
+    );
+
+    function ligarCancelamento(doc, janela) {
+        var link = doc.getElementById('ia-cancelar');
+        if (!link) return;
+        link.addEventListener('click', function (evento) {
+            if (!janela.confirm(MENSAGEM_CANCELAR)) evento.preventDefault();
+        });
+    }
+
+    function ligarNaoLancar(doc, janela, form) {
+        // O checkbox vive no banner, FORA do <form> (associado por form=):
+        // buscá-lo só no formulário não o encontraria.
+        var caixa = doc.querySelector('input[name="_descartar_ato"]');
+        if (!caixa) return;
+        // "Não lançar" é DESCARTE, não lançamento: o ato pode estar
+        // incompleto (sem data, sem número, sem cartório selecionado) e é
+        // justamente por isso que o analista o descarta. Com a caixa
+        // marcada a validação nativa do browser (campos required) não pode
+        // barrar o envio; o formulário manual confere o mesmo estado para
+        // pular a validação dele (lancamento_form.js).
+        var sincronizarValidacao = function () {
+            form.noValidate = caixa.checked;
+            form.setAttribute(
+                'data-descartar-ato', caixa.checked ? '1' : '',
+            );
+        };
+        caixa.addEventListener('change', sincronizarValidacao);
+        sincronizarValidacao();
+        form.addEventListener('submit', function (evento) {
+            if (evento.isTrusted === false) return;  // navegação por abas
+            if (!caixa.checked) return;
+            if (!janela.confirm(MENSAGEM_NAO_LANCAR)) evento.preventDefault();
+        });
+    }
+
     function iniciar(doc, janela) {
         var form = doc.getElementById('lancamento-form');
         if (!form) return;
@@ -234,6 +287,8 @@
         }, false);
         anexarEvidencias(doc, form, lerEvidencias(doc), urlTexto);
         ligarAbas(doc, janela, form);
+        ligarCancelamento(doc, janela);
+        ligarNaoLancar(doc, janela, form);
     }
 
     var api = {
@@ -244,6 +299,8 @@
         camposDoInput: camposDoInput,
         anexarEvidencias: anexarEvidencias,
         navegarPara: navegarPara,
+        ligarCancelamento: ligarCancelamento,
+        ligarNaoLancar: ligarNaoLancar,
     };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (typeof window !== 'undefined') {

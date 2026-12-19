@@ -10,6 +10,9 @@
 
   - salvo: o ato já virou lançamento (ImportacaoIA) ou casou com um de uma
     extração anterior (P7/RT §10.3) → link para a edição dele;
+  - descartado ("não lançar", ajustes pós-entrega): a linha raiz do ato está
+    com ``status_revisao='descartado'`` — não será importado e não conta como
+    pendência; o link abre a página própria de reinclusão;
   - pendente: link para o ato. O JS (ocr_revisao_formulario.js) troca o clique
     por um envio do formulário com ``_ir_para``, para guardar o que foi
     digitado (rascunho na sessão). Sem JS o link só navega (GET);
@@ -31,6 +34,11 @@
                 <a href="{{ ato.url_lancamento }}" class="sidebar-tab ia-ato ia-ato-importado"
                    title="Ato já salvo como lançamento">{{ ato.posicao }}. {{ ato.rotulo }}
                     <small class="ia-ato-estado">✔ salvo</small></a>
+            {% elif ato.estado == "descartado" %}
+                <a href="{{ ato.url }}" class="sidebar-tab ia-ato ia-ato-descartado"
+                   data-ir-para="{{ ato.indice }}"
+                   title="Ato marcado como “não lançar”: não será importado">{{ ato.posicao }}. {{ ato.rotulo }}
+                    <small class="ia-ato-estado">não lançar</small></a>
             {% else %}
                 <a href="{{ ato.url }}" class="sidebar-tab ia-ato ia-ato-pendente{% if ato.pode_ja_salvo %} ia-ato-pode-ja-salvo{% endif %}"
                    data-ir-para="{{ ato.indice }}"
@@ -45,5 +53,6 @@
     .ia-revisao-sidebar .ia-ato-estado { display: block; font-size: 0.75em; opacity: 0.8; }
     .ia-revisao-sidebar .ia-ato-importado { border-left: 3px solid #198754; }
     .ia-revisao-sidebar .ia-ato-pendente { border-left: 3px solid #ffc107; }
+    .ia-revisao-sidebar .ia-ato-descartado { border-left: 3px solid #6c757d; opacity: 0.75; }
     .ia-revisao-sidebar .ia-ato-pode-ja-salvo { border-left-color: #dc3545; }
 </style>

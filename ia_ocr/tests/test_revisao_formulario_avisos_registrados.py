@@ -211,12 +211,20 @@ class AvisosRegistradosTest(RevisaoFormularioBase):
             'Campo recomendado não preenchido</strong>: Ato 1 — forma', html,
         )
 
-    def test_requer_observacao_some_com_observacoes_no_post(self):
+    def test_observacao_vazia_nao_registra_aviso_nem_com_flag_ligada(self):
+        """Pós-entrega: a observação é do analista e NUNCA gera aviso.
+
+        Com ``requer_observacao`` ligado e o campo VAZIO, o motivo deixou de
+        ser produzido (``revisao.avisos``); preencher a observação no POST,
+        do mesmo jeito, não registra nada de observação.
+        """
+        self.tipo_averbacao.requer_observacao = True
+        self.tipo_averbacao.save(update_fields=['requer_observacao'])
         payload = payload_averbacao(self.job.job_id)
         self.job.extracoes.all().delete()
         self.extracao = self._aberta(payload)
 
-        self.salvar(0, observacoes='x')
+        self.salvar(0)
 
         motivos = [aviso['motivo'] for aviso in self._snapshot()]
         self.assertNotIn('requer_observacao', motivos)
