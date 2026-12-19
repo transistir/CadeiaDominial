@@ -124,27 +124,54 @@ def _ordinais(atos_em_ordem):
     return ordinais
 
 
+def _atos_raiz_em_ordem(anterior, linhas):
+    """Raízes de ato na ordem A3, inclusive as descartadas."""
+    payload = anterior.payload_servico or anterior.payload
+    atos_payload = payload.get('acts') or []
+
+    def ordem(campo):
+        indice = int(campo.chave.rsplit('/', 1)[1])
+        metadados = atos_payload[indice] if indice < len(atos_payload) else {}
+        return (metadados.get('ordem', indice + 1), indice)
+
+    return sorted(
+        (campo for campo in linhas.values() if campo.tipo_valor == 'ato'),
+        key=ordem,
+    )
+
+
 def _candidatos_da_extracao(anterior, salvos, lancamentos):
     """``(tipo, número normalizado, ordinal, lancamento_id)`` de cada ato
     salvo da extração ``anterior``.
 
+    Percorre todos os atos raiz, inclusive os descartados, na ordem do A3.
     O tipo é o do ``Lancamento`` gravado (o revisor pode ter mudado o tipo
-    no formulário); a posição vale entre os atos DAQUELE tipo na extração
-    dela, na ordem do A3 — a mesma régua do lado da vigente, então a regra 2
-    sobrevive a reordenação de atos entre as duas extrações.
+    no formulário); para os demais, é o tipo resolvido pela extração. A
+    posição vale entre os atos DAQUELE tipo na extração dela, na mesma régua
+    do lado da vigente, então a regra 2 sobrevive à reordenação entre as duas.
     """
     dados = revisao._montar_dados(anterior)
     linhas = importacao._linhas_por_chave(anterior)
+    por_chave = {ato.chave: ato for ato in dados.atos}
+    descartados = {
+        campo.chave for campo in linhas.values()
+        if campo.tipo_valor == 'ato' and campo.status_revisao == 'descartado'
+    }
+    resolucoes = revisao.resolucoes_de_tipo(anterior) if descartados else {}
     ordinais = {}
     contagem = defaultdict(int)
-    for ato in dados.atos:
-        indice = int(ato.chave.rsplit('/', 1)[1])
+    for linha in _atos_raiz_em_ordem(anterior, linhas):
+        chave = linha.chave
+        indice = int(chave.rsplit('/', 1)[1])
         lancamento_id = salvos.get(indice)
-        if lancamento_id is not None:
+        if chave in descartados:
+            tipo = resolucoes.get(chave, (None, None))[0]
+        elif lancamento_id is not None:
             tipo = (lancamentos.get(lancamento_id) or (None, None))[0]
         else:
+            ato = por_chave[chave]
             analisado = analisar_rotulo(
-                (revisao.rotulo_efetivo(ato.chave, linhas) or '').strip(),
+                (revisao.rotulo_efetivo(chave, linhas) or '').strip(),
             )
             tipo, _divergencia, _origem = resolver_tipo(
                 ato.tipo_explicito, analisado, ato.tipo_sugerido,

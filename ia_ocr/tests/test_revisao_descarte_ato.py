@@ -348,6 +348,24 @@ class DescarteNaoDeslocaPosicaoNoCasamentoTest(DescarteAtoBase):
         )
 
 
+class DescarteNaExtracaoAnteriorNaoDeslocaCasamentoTest(DescarteAtoBase):
+    def test_descarte_anterior_nao_move_o_casamento_do_ato_salvo(self):
+        self.job.extracoes.all().delete()
+        payload = self._payload_de_transcricao(('construção de casa sede', 'retificação de área', 'desmembramento'))
+        primeira = self._aberta(payload)
+        self.extracao = primeira
+        self._descartar(0)
+        self.salvar(1, numero_lancamento_simples='2')
+        lancamento = self._lancamento('AV2 M237')
+        self.extracao = self._reextrair(payload)
+        atos = revisao_ato.atos_da_revisao(self.extracao)
+        self.assertEqual(
+            [(a['indice'], a['estado'], a['lancamento_id']) for a in atos],
+            [(0, 'pendente', None), (1, 'importado', lancamento.pk),
+             (2, 'pendente', None)],
+        )
+
+
 class DescarteNoEmpateDaReextracaoTest(DescarteAtoBase):
     """Descartar vale no empate do casamento (pode_ja_salvo) — e o ato
     descartado NÃO é ressuscitado para importado/pode_ja_salvo."""
