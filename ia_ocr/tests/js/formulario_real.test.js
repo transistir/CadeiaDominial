@@ -131,4 +131,30 @@ caso('registro: evidências ficam no bloco certo e na origem real mesmo após tr
     assert.equal(resultado.evidencias.origemSeloDepoisDe, 'numero_origem_0');
 });
 
+// --- "Não lançar este ato" com o ato INCOMPLETO (P1 Greptile) ------------
+// Descarte não é lançamento: a caixa "não lançar" marcada tem que deixar o
+// submit passar mesmo com o formulário que o formulário manual recusaria
+// (aqui: averbação sem número).
+
+caso('"não lançar" marcado: ato incompleto (averbação sem número) envia', () => {
+    const resultado = executar({
+        tipo: 'averbacao', simples: '', composto: 'M237', sigla: 'M237',
+        modoEdicao: false, revisao: true, descartar: true, submeter: true,
+    });
+
+    assert.deepEqual(resultado.erros, []);
+    assert.equal(resultado.noValidate, true);
+    assert.equal(resultado.submitPrevenido, false);
+});
+
+caso('sem "não lançar", averbação sem número continua barrada', () => {
+    const resultado = executar({
+        tipo: 'averbacao', simples: '', composto: 'M237', sigla: 'M237',
+        modoEdicao: false, revisao: true, submeter: true,
+    });
+
+    assert.equal(resultado.submitPrevenido, true);
+    assert.equal(resultado.noValidate, false);
+});
+
 console.log(`${casos} casos ok`);

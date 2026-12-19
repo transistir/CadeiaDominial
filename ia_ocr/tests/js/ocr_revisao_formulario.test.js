@@ -321,6 +321,19 @@ caso('"não lançar" marcado: submit real confirma antes de enviar', () => {
     assert.match(perguntas[0], /não será lançado/);
 });
 
+caso('"não lançar" marcado desliga a validação nativa; desmarcar devolve', () => {
+    // P1 Greptile: o ato descartado pode estar incompleto (sem data/número)
+    // — a validação nativa (required) não pode barrar o envio do descarte.
+    const form = new Falso();
+    const caixa = new Falso({ checked: true });
+    api.ligarNaoLancar({ querySelector: () => caixa }, { confirm: () => true }, form);
+    assert.equal(form.noValidate, true);
+    assert.equal(form.getAttribute('data-descartar-ato'), '1');
+    caixa.checked = false;
+    caixa.disparar('change');
+    assert.equal(form.noValidate, false);
+});
+
 caso('recusar o confirm do "não lançar" impede o envio', () => {
     const form = new Falso();
     const caixa = new Falso({ checked: true });

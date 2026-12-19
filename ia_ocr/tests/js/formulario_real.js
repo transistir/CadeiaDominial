@@ -71,11 +71,14 @@ class No {
         return this.parentNode.filhos[this.parentNode.filhos.indexOf(this) + 1] || null;
     }
     addEventListener(tipo, funcao) { (this.ouvintes[tipo] = this.ouvintes[tipo] || []).push(funcao); }
-    disparar(tipo) {
-        (this.ouvintes[tipo] || []).slice().forEach((funcao) => funcao({ target: this }));
+    disparar(tipo, evento) {
+        const ev = Object.assign({ target: this }, evento || {});
+        (this.ouvintes[tipo] || []).slice().forEach((funcao) => funcao(ev));
     }
     querySelector() { return null; }
     querySelectorAll() { return []; }
+    focus() { this.focado = true; }
+    blur() { this.focado = false; }
 }
 
 function executar(seed) {
@@ -161,6 +164,16 @@ function executar(seed) {
         'input[name="sigla_matricula"]': sigla,
         '.numero-simples-field': campoSimples,
     };
+    // "Não lançar este ato" (seed.descartar): a caixa do banner, associada
+    // ao form por form= — o langamento_form.js consulta por
+    // document.querySelector, o ocr_revisao_formulario.js idem.
+    let caixaDescarte = null;
+    if (seed.descartar !== undefined) {
+        caixaDescarte = new No({ checked: !!seed.descartar });
+        caixaDescarte.check = function () { this.checked = true; };
+        caixaDescarte.uncheck = function () { this.checked = false; };
+        porSeletor['input[name="_descartar_ato"]'] = caixaDescarte;
+    }
     const camposPorNome = {
         'transmitente_nome[]': [
             transmitenteAverbacao.campo,
@@ -202,6 +215,7 @@ function executar(seed) {
         },
         clearTimeout() {},
         alert() {},
+        confirm: () => true,
         Event: class { constructor(nome) { this.type = nome; } },
         isTranscricao: false,
     };
@@ -249,6 +263,17 @@ function executar(seed) {
     });
 
     const resultado = { simples: simples.value, composto: composto.value, erros };
+    // Envio real do formulário (seed.submeter): o clique em "Salvar" dispara
+    // submit e os listeners do formulário manual e do "não lançar" rodam.
+    if (seed.submeter) {
+        let submitPrevenido = false;
+        formulario.disparar('submit', {
+            isTrusted: true,
+            preventDefault: () => { submitPrevenido = true; },
+        });
+        resultado.submitPrevenido = submitPrevenido;
+        resultado.noValidate = !!formulario.noValidate;
+    }
     if (seed.evidencias) {
         const textosDosSelos = (pai) => pai.filhos
             .filter((filho) => /(?:^| )ia-evidencia-selo(?: |$)/.test(filho.className))

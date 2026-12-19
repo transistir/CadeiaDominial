@@ -263,7 +263,7 @@ document.addEventListener('DOMContentLoaded', function() {
     // Adicionar listener para capturar envio do formulário
     const form = document.getElementById('lancamento-form');
     if (form) {
-        form.addEventListener('submit', function(e) {
+        form.addEventListener('submit', function(e) { if ((document.querySelector('input[name="_descartar_ato"]') || {}).checked) return;  // "não lançar" (revisão OCR) descarta ato incompleto — P1 Greptile
             // Verificar se todos os campos obrigatórios estão preenchidos
             const requiredFields = form.querySelectorAll('[required]');
             let hasError = false;
