@@ -2,10 +2,12 @@
 
 import re
 
+from dominial.services.documento_identidade_service import DocumentoIdentidadeService
 from dominial.utils.documento_identidade_utils import normalizar_numero_documento
 
 from .. import importacao, revisao
 from ..classe_pendencia import eh_bloqueante
+from .numeros import normalizar_numero_sugerido
 from .prefill import input_do_campo
 from .texto import _evidencia
 
@@ -40,24 +42,74 @@ def _cartorio(cartorio_id, nome_da_linha, nomes):
     return '', (nome_da_linha or '').strip()
 
 
-def _texto_da_origem(origem, numero):
-    """``'M123'``/``'T45'``: prefixo do tipo documental + número normalizado.
+def _documento_cadastrado(
+    origem, tipo_documento, numero, documentos_queryset=None,
+):
+    """Resolve o cadastro no escopo recebido, sem alterar o número recebido.
 
-    A mesma montagem da gravação (``revisao_ato.salvar_ato``). Número
-    vazio ou incompatível com o tipo (``'T45'`` numa matrícula) não vira
-    texto: o campo fica vazio e quem decide é o revisor.
+    Sem queryset explícito, não consulta o cadastro: a sugestão permanece
+    normalizada e o fluxo fica fail-closed para chamadas sem escopo.
+    """
+    if documentos_queryset is None:
+        return None
+    cartorio_id = origem.get('cartorio_id')
+    if isinstance(cartorio_id, bool) or cartorio_id is None:
+        return None
+    if isinstance(cartorio_id, str):
+        cartorio_id = cartorio_id.strip()
+        if not cartorio_id.isdigit():
+            return None
+    elif not isinstance(cartorio_id, int):
+        return None
+    cartorio_id = int(cartorio_id)
+    if cartorio_id <= 0:
+        return None
+
+    try:
+        numero_normalizado = normalizar_numero_documento(
+            numero, tipo_documento,
+        )
+        resultado = DocumentoIdentidadeService.resolver_por_dados(
+            tipo_documento, numero_normalizado, cartorio_id,
+            queryset=documentos_queryset,
+        )
+    except (TypeError, ValueError):
+        return None
+    if resultado.status != 'encontrado':
+        return None
+    return resultado.documento
+
+
+def _texto_da_origem(origem, numero, documentos_queryset=None):
+    """``'M123'``/``'T45'``: prefixo do tipo documental + número sugerido.
+
+    Quando a identidade aponta para um documento cadastrado, o número exibido
+    conserva exatamente a apresentação do cadastro, inclusive zeros à
+    esquerda e pontuação. Sem correspondência cadastrada, a sugestão aplica a
+    normalização usada pelo banner antes da normalização do prefixo.
     """
     if not numero:
         return ''
     tipo_documento = importacao._tipo_documento_da_origem(origem, numero)
+    documento = _documento_cadastrado(
+        origem, tipo_documento, numero, documentos_queryset,
+    )
+    numero_sugerido = (
+        documento.numero if documento is not None
+        else normalizar_numero_sugerido(numero)
+    )
     try:
-        normalizado = normalizar_numero_documento(numero, tipo_documento)
+        normalizado = normalizar_numero_documento(
+            numero_sugerido, tipo_documento,
+        )
     except (TypeError, ValueError):
         return ''
     return importacao.PREFIXO_TIPO_DOCUMENTO[tipo_documento] + normalizado
 
 
-def _origens_separadas(ato, linhas, nomes_cartorios, evidencias):
+def _origens_separadas(
+    ato, linhas, nomes_cartorios, evidencias, documentos_queryset=None,
+):
     """``origens_separadas`` no formato de ``_origens_separadas_do_post``.
 
     O A3 tem UMA origem por ato; sem nada a preencher a lista é vazia, como
@@ -67,7 +119,7 @@ def _origens_separadas(ato, linhas, nomes_cartorios, evidencias):
     if not origem:
         return []
     numero = (origem.get('numero') or '').strip()
-    texto = _texto_da_origem(origem, numero)
+    texto = _texto_da_origem(origem, numero, documentos_queryset)
     id_cartorio, nome_cartorio = _cartorio(
         origem.get('cartorio_id'), origem.get('cartorio_nome'),
         nomes_cartorios,

@@ -163,12 +163,14 @@ def _pendencia_do_texto_do_raw(rotulo):
     }
 
 
-def prefill_do_ato(extracao, indice, documento):
+def prefill_do_ato(extracao, indice, documento, *, documentos_queryset=None):
     """O que o formulário de lançamento recebe para o ato ``indice``.
 
     ``extracao`` é a extração da revisão (em qualquer estado), ``indice`` o
     ``N`` de ``/acts/N`` e ``documento`` o ``Documento`` que recebe o
-    lançamento. Só lê o banco. Levanta ``AtoInexistente`` quando o índice
+    lançamento. ``documentos_queryset`` limita a busca de documentos de
+    origem ao escopo permitido ao revisor; sem ele, nenhum cadastro de origem
+    é consultado. Só lê o banco. Levanta ``AtoInexistente`` quando o índice
     não é de um ato incluído (descartado inclusive).
 
     Devolve ``{form_data, origens_separadas, transmitentes, adquirentes,
@@ -298,7 +300,7 @@ def prefill_do_ato(extracao, indice, documento):
     colocar(f'{chave}/data_transacao', data_transacao, evidencia_da_data)
 
     origens_separadas = _origens_separadas(
-        ato, linhas, nomes_cartorios, evidencias,
+        ato, linhas, nomes_cartorios, evidencias, documentos_queryset,
     )
     transmitentes, adquirentes = _partes(ato, linhas, nomes_pessoas, evidencias)
 

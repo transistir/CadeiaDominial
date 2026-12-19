@@ -62,10 +62,13 @@ class FormatarNumeroBrTest(SimpleTestCase):
         self.assertEqual(formatar_numero_br("", 2, "S/I"), "S/I")
         self.assertEqual(formatar_numero_br("nao-numero", 2, "S/I"), "S/I")
 
-    def test_formatador_monetario_nao_tem_milhar(self):
+    def test_formatador_monetario_mantem_milhar_brasileiro(self):
         self.assertEqual(
-            formatar_valor_monetario(Decimal("1234.56")), "R$ 1234,56"
+            formatar_valor_monetario(1300), "R$ 1.300,00"
         )
+
+    def test_formatador_monetario_none_vira_zero(self):
+        self.assertEqual(formatar_valor_monetario(None), "R$ 0,00")
 
 
 class FormatarNumeroBrTemplatetagTest(SimpleTestCase):
@@ -76,6 +79,15 @@ class FormatarNumeroBrTemplatetagTest(SimpleTestCase):
         self.assertEqual(
             template.render(Context({"valor": Decimal("1234.5")})),
             "1234,50",
+        )
+
+    def test_filtro_valor_monetario_formata_com_milhar(self):
+        template = Template(
+            '{% load dominial_extras %}{{ valor|valor_monetario }}'
+        )
+        self.assertEqual(
+            template.render(Context({'valor': Decimal('1300')})),
+            'R$ 1.300,00',
         )
 
     def test_prefill_de_area_fica_em_virgula(self):
@@ -302,6 +314,23 @@ class AreaHaTabelasIntegracaoTest(TestCase):
         self.assertIn("<td>1234,5678</td>", html)
         self.assertNotIn("0.0000", html)
         self.assertNotIn("1.234,5678", html)
+
+    def test_lancamento_detail_exibe_moeda_com_milhar(self):
+        tipo_registro = LancamentoTipo.objects.create(tipo='registro')
+        lancamento = Lancamento.objects.create(
+            documento=self.documento,
+            tipo=tipo_registro,
+            numero_lancamento='R1',
+            data=timezone.now().date(),
+            valor_transacao=Decimal('1300'),
+        )
+        resposta = self.client.get(reverse(
+            'lancamento_detail',
+            args=(self.tis.id, self.imovel.id, lancamento.id),
+        ))
+
+        self.assertContains(resposta, 'R$ 1.300,00')
+        self.assertNotContains(resposta, 'R$ R$ 1.300,00')
 
     def test_templates_pdf_usam_o_filtro_de_area(self):
         contextos = (

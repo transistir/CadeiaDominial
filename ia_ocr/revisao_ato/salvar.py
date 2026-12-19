@@ -111,6 +111,7 @@ def salvar_ato(request, tis, imovel, documento, job, extracao, indice, *,
         # ANTES do service: ele altera ``documento`` em memória (livro/folha).
         avisos = avisos_para_registrar(
             extracao, indice, documento, request.POST,
+            documentos_queryset=documentos_for_user(request.user),
         )
 
         with sem_criacao_automatica():

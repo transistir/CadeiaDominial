@@ -339,7 +339,7 @@
                             {% if lancamento.valor_transacao %}
                             <div class="info-item">
                                 <span class="info-label">Valor</span>
-                                <span class="info-value">R$ {{ lancamento.valor_transacao|numero_br:2 }}</span>
+                                <span class="info-value">{{ lancamento.valor_transacao|valor_monetario }}</span>
                             </div>
                             {% endif %}
                             <div class="info-item">

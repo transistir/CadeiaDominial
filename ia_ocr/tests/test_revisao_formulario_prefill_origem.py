@@ -2,9 +2,14 @@
 ``ia_ocr/tests/test_revisao_formulario_prefill.py`` (Etapa 13 do
 plano de 400 linhas).
 """
+from unittest.mock import patch
+
+from django.contrib.auth.models import User
 from django.test import RequestFactory
 
-from dominial.models import Cartorios
+from dominial.managers import documentos_for_user
+from dominial.models import Cartorios, Documento, DocumentoTipo
+from dominial.services.documento_identidade_service import DocumentoIdentidadeService
 from dominial.views.lancamento_views import _origens_separadas_do_post
 from ia_ocr.formulario import prefill_do_ato
 
@@ -80,6 +85,82 @@ class OrigemTestParte:
                 self.assertEqual(item['tipo_origem'], esperado[0])
                 self.assertEqual(item['numero_origem'], esperado[1:])
 
+    def test_origem_cadastrada_preserva_zero_a_esquerda(self):
+        cartorio = self._cartorio('CRI da origem cadastrada')
+        tipo = DocumentoTipo.objects.create(tipo='matricula')
+        Documento.objects.create(
+            imovel=self.imovel,
+            tipo=tipo,
+            numero='00123',
+            data='2020-01-01',
+            cartorio=cartorio,
+            livro='1',
+            folha='1',
+        )
+        extracao = self._aberta(self._registro(origem={
+            'tipo_documento': self._campo('matricula', 'MATRÍCULA 00123'),
+            'numero': self._campo('00123', '00123'),
+            'cartorio': self._campo(cartorio.nome, cartorio.nome),
+        }))
+        extracao.campos.filter(
+            chave='/acts/0/origem/cartorio',
+        ).update(cartorio_escolhido=cartorio)
+
+        (item,) = prefill_do_ato(
+            extracao, 0, self.documento,
+            documentos_queryset=Documento.objects.all(),
+        )['origens_separadas']
+
+        self.assertEqual(item['texto'], 'M00123')
+        self.assertEqual(item['numero_origem'], '00123')
+
+    def test_origem_cadastrada_com_prefixo_preserva_zero_a_esquerda(self):
+        cartorio = self._cartorio('CRI da origem com prefixo')
+        tipo = DocumentoTipo.objects.create(tipo='matricula')
+        Documento.objects.create(
+            imovel=self.imovel,
+            tipo=tipo,
+            numero='00123',
+            data='2020-01-01',
+            cartorio=cartorio,
+            livro='1',
+            folha='1',
+        )
+        extracao = self._aberta(self._registro(origem={
+            'tipo_documento': self._campo('matricula', 'MATRÍCULA M00123'),
+            'numero': self._campo('M00123', 'M00123'),
+            'cartorio': self._campo(cartorio.nome, cartorio.nome),
+        }))
+        extracao.campos.filter(
+            chave='/acts/0/origem/cartorio',
+        ).update(cartorio_escolhido=cartorio)
+
+        (item,) = prefill_do_ato(
+            extracao, 0, self.documento,
+            documentos_queryset=Documento.objects.all(),
+        )['origens_separadas']
+
+        self.assertEqual(item['texto'], 'M00123')
+        self.assertEqual(item['numero_origem'], '00123')
+
+    def test_origem_sem_documento_cadastrado_normaliza_zeros(self):
+        cartorio = self._cartorio('CRI da origem sem documento')
+        extracao = self._aberta(self._registro(origem={
+            'tipo_documento': self._campo('matricula', 'MATRÍCULA 007'),
+            'numero': self._campo('007', '007'),
+            'cartorio': self._campo(cartorio.nome, cartorio.nome),
+        }))
+        extracao.campos.filter(
+            chave='/acts/0/origem/cartorio',
+        ).update(cartorio_escolhido=cartorio)
+
+        (item,) = prefill_do_ato(
+            extracao, 0, self.documento,
+            documentos_queryset=Documento.objects.all(),
+        )['origens_separadas']
+
+        self.assertEqual(item['texto'], 'M7')
+        self.assertEqual(item['numero_origem'], '7')
     def test_numero_incompativel_com_o_tipo_nao_vira_texto(self):
         payload = self._payload_origem(
             tipo_documento=self._campo('matricula', '42.718'),
@@ -92,6 +173,79 @@ class OrigemTestParte:
         self.assertEqual(item['tipo_origem'], '')
         self.assertEqual(item['numero_origem'], '')
         self.assertEqual(item['cartorio_nome'], 'CRI de Origem')
+
+    def test_origem_cadastrada_respeita_escopo_do_revisor(self):
+        cartorio = self._cartorio('CRI da origem com escopo')
+        tipo = DocumentoTipo.objects.create(tipo='matricula')
+        documento_origem = Documento.objects.create(
+            imovel=self.imovel,
+            tipo=tipo,
+            numero='00123',
+            data='2020-01-01',
+            cartorio=cartorio,
+            livro='1',
+            folha='1',
+        )
+        extracao = self._aberta(self._registro(origem={
+            'tipo_documento': self._campo('matricula', 'MATRÍCULA 00123'),
+            'numero': self._campo('00123', '00123'),
+            'cartorio': self._campo(cartorio.nome, cartorio.nome),
+        }))
+        extracao.campos.filter(
+            chave='/acts/0/origem/cartorio',
+        ).update(cartorio_escolhido=cartorio)
+        usuario_sem_acesso = User.objects.create_user(
+            username='sem-acesso-prefill',
+        )
+
+        (com_acesso,) = prefill_do_ato(
+            extracao, 0, self.documento,
+            documentos_queryset=documentos_for_user(self.usuario),
+        )['origens_separadas']
+        (sem_acesso,) = prefill_do_ato(
+            extracao, 0, self.documento,
+            documentos_queryset=documentos_for_user(usuario_sem_acesso),
+        )['origens_separadas']
+
+        self.assertIn(
+            documento_origem.pk,
+            documentos_for_user(self.usuario).values_list('pk', flat=True),
+        )
+        self.assertNotIn(
+            documento_origem.pk,
+            documentos_for_user(usuario_sem_acesso).values_list('pk', flat=True),
+        )
+        self.assertEqual(com_acesso['texto'], 'M00123')
+        self.assertEqual(sem_acesso['texto'], 'M123')
+
+    @patch.object(DocumentoIdentidadeService, 'resolver_por_dados')
+    def test_prefill_sem_queryset_nao_consulta_cadastro(self, resolver):
+        cartorio = self._cartorio('CRI da origem sem escopo')
+        tipo = DocumentoTipo.objects.create(tipo='matricula')
+        Documento.objects.create(
+            imovel=self.imovel,
+            tipo=tipo,
+            numero='00123',
+            data='2020-01-01',
+            cartorio=cartorio,
+            livro='1',
+            folha='1',
+        )
+        extracao = self._aberta(self._registro(origem={
+            'tipo_documento': self._campo('matricula', 'MATRÍCULA 00123'),
+            'numero': self._campo('00123', '00123'),
+            'cartorio': self._campo(cartorio.nome, cartorio.nome),
+        }))
+        extracao.campos.filter(
+            chave='/acts/0/origem/cartorio',
+        ).update(cartorio_escolhido=cartorio)
+
+        (item,) = prefill_do_ato(
+            extracao, 0, self.documento,
+        )['origens_separadas']
+
+        self.assertEqual(item['texto'], 'M123')
+        resolver.assert_not_called()
 
     def test_sem_origem_a_lista_e_vazia(self):
         self.assertEqual(
