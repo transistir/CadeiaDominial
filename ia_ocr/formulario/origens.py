@@ -42,8 +42,16 @@ def _cartorio(cartorio_id, nome_da_linha, nomes):
     return '', (nome_da_linha or '').strip()
 
 
-def _documento_cadastrado(origem, tipo_documento, numero):
-    """Resolve o cadastro pela identidade sem alterar o número recebido."""
+def _documento_cadastrado(
+    origem, tipo_documento, numero, documentos_queryset=None,
+):
+    """Resolve o cadastro no escopo recebido, sem alterar o número recebido.
+
+    Sem queryset explícito, não consulta o cadastro: a sugestão permanece
+    normalizada e o fluxo fica fail-closed para chamadas sem escopo.
+    """
+    if documentos_queryset is None:
+        return None
     cartorio_id = origem.get('cartorio_id')
     if isinstance(cartorio_id, bool) or cartorio_id is None:
         return None
@@ -63,6 +71,7 @@ def _documento_cadastrado(origem, tipo_documento, numero):
         )
         resultado = DocumentoIdentidadeService.resolver_por_dados(
             tipo_documento, numero_normalizado, cartorio_id,
+            queryset=documentos_queryset,
         )
     except (TypeError, ValueError):
         return None
@@ -71,7 +80,7 @@ def _documento_cadastrado(origem, tipo_documento, numero):
     return resultado.documento
 
 
-def _texto_da_origem(origem, numero):
+def _texto_da_origem(origem, numero, documentos_queryset=None):
     """``'M123'``/``'T45'``: prefixo do tipo documental + número sugerido.
 
     Quando a identidade aponta para um documento cadastrado, o número exibido
@@ -82,7 +91,9 @@ def _texto_da_origem(origem, numero):
     if not numero:
         return ''
     tipo_documento = importacao._tipo_documento_da_origem(origem, numero)
-    documento = _documento_cadastrado(origem, tipo_documento, numero)
+    documento = _documento_cadastrado(
+        origem, tipo_documento, numero, documentos_queryset,
+    )
     numero_sugerido = (
         documento.numero if documento is not None
         else normalizar_numero_sugerido(numero)
@@ -96,7 +107,9 @@ def _texto_da_origem(origem, numero):
     return importacao.PREFIXO_TIPO_DOCUMENTO[tipo_documento] + normalizado
 
 
-def _origens_separadas(ato, linhas, nomes_cartorios, evidencias):
+def _origens_separadas(
+    ato, linhas, nomes_cartorios, evidencias, documentos_queryset=None,
+):
     """``origens_separadas`` no formato de ``_origens_separadas_do_post``.
 
     O A3 tem UMA origem por ato; sem nada a preencher a lista é vazia, como
@@ -106,7 +119,7 @@ def _origens_separadas(ato, linhas, nomes_cartorios, evidencias):
     if not origem:
         return []
     numero = (origem.get('numero') or '').strip()
-    texto = _texto_da_origem(origem, numero)
+    texto = _texto_da_origem(origem, numero, documentos_queryset)
     id_cartorio, nome_cartorio = _cartorio(
         origem.get('cartorio_id'), origem.get('cartorio_nome'),
         nomes_cartorios,

@@ -36,15 +36,22 @@ TEXTO_CONTROLADO = {
 }
 
 
-def avisos_para_registrar(extracao, indice, documento, post):
+def avisos_para_registrar(
+    extracao, indice, documento, post, *, documentos_queryset=None,
+):
     """Avisos informativos do ato ``indice`` + o descarte explícito da área.
 
     Chamar ANTES do service: ele escreve livro/folha no ``documento`` em
-    memória. Sem ato (índice descartado no meio do caminho), devolve vazio.
+    memória. ``documentos_queryset`` limita o cadastro de origens ao escopo
+    permitido ao revisor. Sem ato (índice descartado no meio do caminho),
+    devolve vazio.
     """
     indice = int(indice)
     try:
-        prefill = formulario.prefill_do_ato(extracao, indice, documento)
+        prefill = formulario.prefill_do_ato(
+            extracao, indice, documento,
+            documentos_queryset=documentos_queryset,
+        )
     except formulario.AtoInexistente:
         return []
     avisos = avisos_do_formulario(prefill, extracao, indice, post=post)

@@ -36,6 +36,7 @@ from django.shortcuts import redirect
 from django.urls import reverse
 from django.views.decorators.http import require_GET, require_http_methods
 
+from dominial.managers import documentos_for_user
 from dominial.models import Cartorios, Pessoas
 from dominial.services.lancamento_service import LancamentoService
 from dominial.views.lancamento_views import _build_novo_lancamento_context
@@ -320,7 +321,10 @@ def _mostrar_ato(request, tis, imovel, documento, job, extracao, kwargs_job,
     """
     indice = ato['indice']
     try:
-        prefill = formulario.prefill_do_ato(extracao, indice, documento)
+        prefill = formulario.prefill_do_ato(
+            extracao, indice, documento,
+            documentos_queryset=documentos_for_user(request.user),
+        )
     except formulario.AtoInexistente:
         raise Http404('Ato inexistente.')
     if rascunho is not None:
