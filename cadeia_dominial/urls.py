@@ -18,12 +18,14 @@ from django.contrib import admin
 from django.urls import path, include
 from django.views.generic import RedirectView
 from django.contrib.auth import views as auth_views
+from dominial.views.ajuda_views import ajuda
 
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('', RedirectView.as_view(url='/dominial/', permanent=True)),  # Redirecionar raiz para /dominial/
     path('dominial/', include('dominial.urls')),  # Incluir todas as URLs de dominial com o prefixo dominial/
     path('dominial/', include('ia_ocr.urls')),  # Telas de IA/OCR no mesmo prefixo (hierarquia TI→Imóvel→Documento)
+    path('ajuda/', ajuda, name='ajuda'),
     
     # URLs de autenticação
     path('accounts/login/', auth_views.LoginView.as_view(template_name='registration/login.html'), name='login'),

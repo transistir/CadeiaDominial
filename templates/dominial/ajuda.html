@@ -1,0 +1,149 @@
+{% extends "base.html" %}
+
+{% block title %}Ajuda | Cadeia Dominial{% endblock %}
+
+{% block extra_css %}
+<style>
+    .help-page {
+        max-width: 960px;
+        margin: 0 auto;
+    }
+
+    .help-intro {
+        margin-bottom: 1.5rem;
+    }
+
+    .help-section {
+        background: white;
+        border: 1px solid var(--border-color);
+        border-radius: 8px;
+        box-shadow: 0 2px 4px rgba(0, 0, 0, 0.08);
+        margin-bottom: 1.5rem;
+        padding: 1.5rem;
+    }
+
+    .help-section h2 {
+        color: var(--primary-color);
+        font-size: 1.35rem;
+        margin-bottom: 1rem;
+    }
+
+    .help-section h3 {
+        color: var(--secondary-color);
+        font-size: 1.05rem;
+        margin: 1.25rem 0 0.45rem;
+    }
+
+    .help-section h3:first-child {
+        margin-top: 0;
+    }
+
+    .help-section p {
+        margin-bottom: 0.75rem;
+    }
+
+    .help-section ol,
+    .help-section ul {
+        margin-bottom: 0.75rem;
+        padding-left: 1.5rem;
+    }
+
+    .help-section li {
+        margin-bottom: 0.65rem;
+    }
+
+    .help-section li:last-child {
+        margin-bottom: 0;
+    }
+
+    .help-note {
+        background: #f5f6fa;
+        border-left: 4px solid var(--accent-color);
+        border-radius: 4px;
+        padding: 0.75rem 1rem;
+    }
+
+    @media (max-width: 640px) {
+        .help-section {
+            padding: 1rem;
+        }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="help-page">
+    <div class="help-intro">
+        <h1 class="page-title">Ajuda</h1>
+        <p>Use este guia para enviar documentos, acompanhar a leitura e revisar os lançamentos sugeridos.</p>
+    </div>
+
+    <section class="help-section" aria-labelledby="como-usar">
+        <h2 id="como-usar">Como usar, passo a passo</h2>
+        <ol>
+            <li>
+                <strong>Enviar o PDF:</strong> abra o documento, clique em <strong>Anexar Arquivo Digital</strong>
+                e depois em <strong>Anexar</strong>. O PDF pode ter até 20 MB.
+            </li>
+            <li>
+                <strong>Acompanhar o OCR:</strong> no card <strong>Extrair texto com IA</strong>, clique em
+                <strong>Extrair texto com IA</strong>. O andamento aparece no card. Você pode voltar à tela de
+                upload para consultar o progresso.
+            </li>
+            <li>
+                <strong>Revisar e confirmar o texto:</strong> clique em <strong>Revisar texto</strong> para abrir a
+                tela <strong>Confirmar texto do OCR</strong>. Confira cada página contra o PDF, corrija o que for
+                necessário e clique em <strong>Confirmar página</strong>. Todas as páginas precisam ser confirmadas.
+            </li>
+            <li>
+                <strong>Extrair campos:</strong> na área <strong>Ações do texto</strong>, clique em
+                <strong>Extrair campos</strong>.
+            </li>
+            <li>
+                <strong>Revisar ato a ato:</strong> na tela <strong>Revisar Lançamento</strong>, use o formulário
+                real e a barra lateral <strong>Atos da extração</strong>. Os campos sugeridos aparecem destacados.
+                O selo <strong>p.N</strong> é clicável e mostra o trecho do texto de origem daquele campo. Confira
+                cada sugestão contra o PDF e edite o que precisar.
+            </li>
+            <li>
+                <strong>Salvar ou marcar Não lançar este ato:</strong> um ato marcado assim não é importado e não
+                conta como pendência. É possível reincluí-lo depois. Pendências bloqueantes impedem somente o ato
+                afetado.
+            </li>
+            <li>
+                <strong>Ao concluir:</strong> abra o detalhe do lançamento e consulte o painel
+                <strong>Importado com IA</strong>, que registra a auditoria, e o link para o PDF de origem, quando
+                houver.
+            </li>
+        </ol>
+    </section>
+
+    <section class="help-section" aria-labelledby="erros-avisos">
+        <h2 id="erros-avisos">Erros e avisos: o que fazer</h2>
+        <ul>
+            <li><strong>OCR indisponível:</strong> o card mostra a falha. Tente de novo mais tarde ou avise o suporte. O texto já confirmado não se perde.</li>
+            <li><strong>Extração demorada ou que expira:</strong> aguarde e recarregue. Em documento muito grande, divida e reenvie ou tente em outro momento. O limite recomendado é de aproximadamente 5 páginas e 20 atos.</li>
+            <li><strong>Avisos de campos a conferir:</strong> são sugestões da IA que pedem atenção, como um valor lido com dúvida ou uma unidade de área diferente. Corrija o campo ou confirme o valor antes de salvar.</li>
+            <li><strong>“!” vermelho de origem não resolvida (cartório não encontrado):</strong> o cartório sugerido para a origem não está cadastrado. Selecione manualmente um cartório cadastrado na lista ou cadastre-o antes de salvar. O sistema não cria cadastro a partir do texto sugerido e recusa o salvamento até resolver a pendência.</li>
+            <li><strong>Ato não extraído (com motivo):</strong> a tela de revisão mostra o motivo, como trecho ilegível ou tipo não reconhecido. Preencha o lançamento manualmente ou marque <strong>Não lançar</strong>.</li>
+            <li><strong>Sair sem salvar (Cancelar):</strong> o lançamento só é gravado ao clicar em <strong>Salvar Lançamento</strong>. O botão <strong>Cancelar</strong> volta ao documento sem gravar o ato; se você navegou entre atos, o que digitou fica guardado como rascunho na sessão e reaparece ao reabrir a revisão. Para descartar um ato, marque <strong>Não lançar este ato</strong>.</li>
+            <li><strong>PDF digital processado antes da correção precisa de novo upload:</strong> o botão <strong>Reprocessar OCR</strong> só funciona para job concluído e ainda não confirmado. Documento já confirmado ou importado exige anexar o PDF novamente para obter nova leitura.</li>
+            <li><strong>Área sem informação aparece como “S/I”:</strong> quando o documento não informa área, a tela e as exportações mostram <strong>S/I</strong>. <strong>0,0000</strong> só aparece quando o documento diz zero.</li>
+        </ul>
+    </section>
+
+    <section class="help-section" aria-labelledby="limitacoes">
+        <h2 id="limitacoes">Limitações em linguagem simples</h2>
+        <ul>
+            <li>A IA sugere e o analista confere: todo campo preenchido pela IA é sugestão. Nada é gravado sem você salvar.</li>
+            <li>Funciona melhor em documentos de até aproximadamente <strong>5 páginas</strong> e <strong>20 atos</strong>. Documentos muito grandes podem falhar ou demorar.</li>
+            <li>É possível ter até aproximadamente <strong>3–4 analistas</strong> extraindo ao mesmo tempo. Acima disso, a extração pode ficar lenta ou falhar por tempo.</li>
+            <li>Documentos antigos ou manuscritos são lidos pior. Por isso existem a revisão campo a campo e o selo <strong>p.N</strong>.</li>
+            <li>Partes “a mais” podem aparecer em averbações. Confira a lista de transmitentes e adquirentes contra o PDF e remova o que não for parte do ato.</li>
+            <li>Observações não são pré-preenchidas. Escreva-as você mesmo quando necessário.</li>
+            <li><strong>Data “sem informação” ainda não está disponível:</strong> a data do lançamento continua obrigatória.</li>
+        </ul>
+        <p class="help-note">A revisão cuidadosa de cada sugestão mantém o lançamento fiel ao documento de origem.</p>
+    </section>
+</div>
+{% endblock %}
