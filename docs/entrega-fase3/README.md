@@ -23,6 +23,9 @@ A IA sugere; o usuário confere e decide o que será salvo.
      `/ocr-job/<job>/texto/`, confira cada página com o PDF original.
    - Corrija o texto quando necessário e clique em **Confirmar página**.
    - Todas as páginas precisam estar confirmadas antes da extração.
+   - O botão **Reprocessar OCR** inicia outro ciclo somente para um job
+     concluído e ainda não confirmado. Se o documento já foi confirmado ou
+     importado, faça um novo upload do PDF para obter nova leitura.
 
 4. **Extraia os campos.**
    - Na área **Ações do texto**, clique em **Extrair campos**.

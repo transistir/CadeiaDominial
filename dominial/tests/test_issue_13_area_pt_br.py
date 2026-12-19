@@ -10,7 +10,8 @@ do Python para Decimal — ponto como separador decimal (ex.: "0.0000").
 A correção é só de EXIBIÇÃO: o helper `formatar_area_ha`
 (`dominial/utils/formatacao_utils.py`) e o filtro de template `area_ha`
 (`dominial/templatetags/dominial_extras.py`) trocam o separador decimal
-para vírgula (padrão brasileiro), sem alterar o valor persistido no banco.
+para vírgula e diferenciam área sem informação (`S/I`) de zero explicitamente
+informado (`0,0000`), sem alterar o valor persistido no banco.
 """
 
 from decimal import Decimal
@@ -39,32 +40,81 @@ from dominial.services.cadeia_dominial_tabela_service import (
     CadeiaDominialTabelaService,
 )
 from dominial.tests.segregacao_fixtures import atribuir_tis
-from dominial.utils.formatacao_utils import formatar_area_ha
+from dominial.utils.formatacao_utils import (
+    formatar_area_ha,
+    formatar_numero_br,
+    formatar_valor_monetario,
+)
 
+
+
+class FormatarNumeroBrTest(SimpleTestCase):
+    """Número BR comum: decimal com vírgula, sem milhar ou zeros extras."""
+
+    def test_formata_area_com_milhar_e_zero_a_esquerda(self):
+        self.assertEqual(formatar_numero_br("001234.5678", 4), "1234,5678")
+
+    def test_formata_valor_com_duas_casas(self):
+        self.assertEqual(formatar_numero_br(Decimal("1234.5"), 2), "1234,50")
+
+    def test_vazio_e_invalido_usam_padrao(self):
+        self.assertEqual(formatar_numero_br(None, 2, "S/I"), "S/I")
+        self.assertEqual(formatar_numero_br("", 2, "S/I"), "S/I")
+        self.assertEqual(formatar_numero_br("nao-numero", 2, "S/I"), "S/I")
+
+    def test_formatador_monetario_nao_tem_milhar(self):
+        self.assertEqual(
+            formatar_valor_monetario(Decimal("1234.56")), "R$ 1234,56"
+        )
+
+
+class FormatarNumeroBrTemplatetagTest(SimpleTestCase):
+    def test_filtro_numero_br_formata_valor(self):
+        template = Template(
+            '{% load dominial_extras %}{{ valor|numero_br:2 }}'
+        )
+        self.assertEqual(
+            template.render(Context({"valor": Decimal("1234.5")})),
+            "1234,50",
+        )
+
+    def test_prefill_de_area_fica_em_virgula(self):
+        template = Template(
+            '{% load dominial_extras %}{{ valor|area_ha:"" }}'
+        )
+        self.assertEqual(
+            template.render(Context({"valor": Decimal("1234.5678")})),
+            "1234,5678",
+        )
+
+    def test_componente_de_area_formata_prefill_decimal(self):
+        html = render_to_string(
+            "dominial/components/_area_form.html",
+            {"form_data": {"area": Decimal("1234.5678")}},
+        )
+        self.assertIn('value="1234,5678"', html)
 
 class FormatarAreaHaTest(SimpleTestCase):
     """Testes unitários da função utilitária `formatar_area_ha`."""
 
-    def test_zero_decimal_exibe_traco(self):
-        # Decisão Hiure (10/09/2026): área zerada é exibida como "-",
-        # não como "0,0000".
-        self.assertEqual(formatar_area_ha(Decimal("0.0000")), "-")
+    def test_zero_decimal_exibe_zero_formatado(self):
+        self.assertEqual(formatar_area_ha(Decimal("0.0000")), "0,0000")
 
-    def test_zero_inteiro_exibe_traco(self):
-        self.assertEqual(formatar_area_ha(Decimal(0)), "-")
+    def test_zero_inteiro_exibe_zero_formatado(self):
+        self.assertEqual(formatar_area_ha(Decimal(0)), "0,0000")
 
-    def test_zero_int_python_exibe_traco(self):
-        self.assertEqual(formatar_area_ha(0), "-")
+    def test_zero_int_python_exibe_zero_formatado(self):
+        self.assertEqual(formatar_area_ha(0), "0,0000")
 
-    def test_zero_float_exibe_traco(self):
-        self.assertEqual(formatar_area_ha(0.0), "-")
+    def test_zero_float_exibe_zero_formatado(self):
+        self.assertEqual(formatar_area_ha(0.0), "0,0000")
 
-    def test_zero_string_exibe_traco(self):
-        self.assertEqual(formatar_area_ha("0"), "-")
-        self.assertEqual(formatar_area_ha("0.0000"), "-")
+    def test_zero_string_exibe_zero_formatado(self):
+        self.assertEqual(formatar_area_ha("0"), "0,0000")
+        self.assertEqual(formatar_area_ha("0.0000"), "0,0000")
 
-    def test_zero_com_padrao_customizado(self):
-        self.assertEqual(formatar_area_ha(Decimal(0), padrao="N/A"), "N/A")
+    def test_zero_ignora_padrao_customizado(self):
+        self.assertEqual(formatar_area_ha(Decimal(0), padrao="N/A"), "0,0000")
 
     def test_valor_sem_separador_de_milhar(self):
         self.assertEqual(formatar_area_ha(Decimal("1234.5")), "1234,5000")
@@ -85,10 +135,10 @@ class FormatarAreaHaTest(SimpleTestCase):
         self.assertEqual(formatar_area_ha(0.1 + 0.2), "0,3000")
 
     def test_none_retorna_padrao(self):
-        self.assertEqual(formatar_area_ha(None), "-")
+        self.assertEqual(formatar_area_ha(None), "S/I")
 
     def test_string_vazia_retorna_padrao(self):
-        self.assertEqual(formatar_area_ha(""), "-")
+        self.assertEqual(formatar_area_ha(""), "S/I")
 
     def test_padrao_customizado_para_none(self):
         self.assertEqual(formatar_area_ha(None, padrao="N/A"), "N/A")
@@ -97,7 +147,7 @@ class FormatarAreaHaTest(SimpleTestCase):
         self.assertEqual(formatar_area_ha("", padrao="N/A"), "N/A")
 
     def test_valor_invalido_retorna_padrao(self):
-        self.assertEqual(formatar_area_ha("abc"), "-")
+        self.assertEqual(formatar_area_ha("abc"), "S/I")
 
     def test_valor_invalido_com_padrao_customizado(self):
         self.assertEqual(formatar_area_ha("abc", padrao="N/A"), "N/A")
@@ -105,7 +155,7 @@ class FormatarAreaHaTest(SimpleTestCase):
     def test_valores_nao_finitos_retornam_padrao(self):
         for valor in ("NaN", "Infinity", "-Infinity"):
             with self.subTest(valor=valor):
-                self.assertEqual(formatar_area_ha(valor), "-")
+                self.assertEqual(formatar_area_ha(valor), "S/I")
 
 
 class AreaHaTemplatetagTest(SimpleTestCase):
@@ -121,14 +171,14 @@ class AreaHaTemplatetagTest(SimpleTestCase):
         )
         return template.render(Context({"valor": valor, "padrao": padrao}))
 
-    def test_filtro_area_zerada_exibe_traco(self):
-        self.assertEqual(self._render(Decimal("0.0000")), "-")
+    def test_filtro_area_zerada_exibe_zero_formatado(self):
+        self.assertEqual(self._render(Decimal("0.0000")), "0,0000")
 
     def test_filtro_formata_valor_sem_milhar(self):
         self.assertEqual(self._render(Decimal("12345.6789")), "12345,6789")
 
-    def test_filtro_none_retorna_traco(self):
-        self.assertEqual(self._render(None), "-")
+    def test_filtro_none_retorna_si(self):
+        self.assertEqual(self._render(None), "S/I")
 
     def test_filtro_aceita_padrao_customizado(self):
         self.assertEqual(self._render_com_padrao(None, "N/A"), "N/A")
@@ -140,8 +190,8 @@ class AreaHaTabelasIntegracaoTest(TestCase):
     afetadas — Cadeia Dominial Geral (`cadeia_dominial_tabela.html`) e
     Documento Detalhado (`documento_detalhado.html`) — confirmando que o
     formato "cru" do Decimal (bug original, "0.0000") não aparece mais e
-    que área zerada sai como "-" (decisão Hiure, 10/09/2026), nunca como
-    "0,0000".
+    que área zerada sai como "0,0000" e área ausente como "S/I", nunca
+    como o Decimal cru "0.0000".
     """
 
     def setUp(self):
@@ -226,13 +276,12 @@ class AreaHaTabelasIntegracaoTest(TestCase):
         self.assertEqual(response.status_code, 200)
         html = response.content.decode("utf-8")
 
-        # Área zerada sai como "-" na célula da coluna "Área (ha)"; o
-        # formato "cru" do Decimal ("0.0000") e o "0,0000" antigo não
-        # aparecem mais.
-        self.assertIn("<td>-</td>", html)
+        # Área zerada sai como "0,0000" e área sem informação como "S/I";
+        # o formato cru do Decimal ("0.0000") não aparece.
+        self.assertIn("<td>S/I</td>", html)
+        self.assertIn("<td>0,0000</td>", html)
         self.assertIn("<td>1234,5678</td>", html)
         self.assertNotIn("0.0000", html)
-        self.assertNotIn("0,0000", html)
         self.assertNotIn("1.234,5678", html)
 
     def test_documento_detalhado_exibe_area_no_padrao_brasileiro(self):
@@ -248,10 +297,10 @@ class AreaHaTabelasIntegracaoTest(TestCase):
         self.assertEqual(response.status_code, 200)
         html = response.content.decode("utf-8")
 
-        self.assertIn("<td>-</td>", html)
+        self.assertIn("<td>S/I</td>", html)
+        self.assertIn("<td>0,0000</td>", html)
         self.assertIn("<td>1234,5678</td>", html)
         self.assertNotIn("0.0000", html)
-        self.assertNotIn("0,0000", html)
         self.assertNotIn("1.234,5678", html)
 
     def test_templates_pdf_usam_o_filtro_de_area(self):

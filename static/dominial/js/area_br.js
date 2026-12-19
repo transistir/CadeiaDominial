@@ -1,9 +1,9 @@
 (function (global) {
   'use strict';
 
-  // #396 — mesma regra do backend (dominial/utils/area_br.py), só para avisar
-  // antes do submit. O backend continua sendo a autoridade; nada aqui converte
-  // valor: apenas descreve o problema (ou devolve string vazia).
+  // #396/#446 — validação segue a regra do backend. A normalização abaixo só
+  // remove milhar já inequívoco e zeros à esquerda; entrada ambígua ou inválida
+  // permanece como foi digitada para o parser único rejeitar.
   var CASAS = 4;
 
   function problemaAreaPtBr(valor) {
@@ -73,8 +73,33 @@
     return '';
   }
 
+  function normalizarAreaPtBr(valor) {
+    var texto = String(valor == null ? '' : valor).trim().replace(/\u00a0/g, ' ');
+    if (!texto || problemaAreaPtBr(texto)) return texto;
+
+    var inteiro, decimais = '';
+    if (texto.indexOf(',') !== -1) {
+      var comVirgula = texto.split(',');
+      inteiro = comVirgula[0].replace(/\./g, '');
+      decimais = comVirgula[1];
+    } else if ((texto.match(/\./g) || []).length > 1) {
+      inteiro = texto.replace(/\./g, '');
+    } else {
+      var semVirgula = texto.split('.');
+      inteiro = semVirgula[0];
+      decimais = semVirgula[1] || '';
+    }
+
+    inteiro = inteiro.replace(/^0+(?=\d)/, '');
+    return inteiro + (decimais ? ',' + decimais : '');
+  }
+
   global.problemaAreaPtBr = problemaAreaPtBr;
+  global.normalizarAreaPtBr = normalizarAreaPtBr;
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { problemaAreaPtBr: problemaAreaPtBr };
+    module.exports = {
+      problemaAreaPtBr: problemaAreaPtBr,
+      normalizarAreaPtBr: normalizarAreaPtBr,
+    };
   }
 })(typeof window !== 'undefined' ? window : globalThis);

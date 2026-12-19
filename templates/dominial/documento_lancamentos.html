@@ -168,12 +168,10 @@
                                             <span class="detalhe-valor">{{ lancamento.forma|truncatechars:25 }}</span>
                                         </div>
                                     {% endif %}
-                                    {% if lancamento.area %}
-                                        <div class="detalhe-item">
-                                            <span class="detalhe-label">Área:</span>
-                                            <span class="detalhe-valor">{{ lancamento.area|floatformat:4 }} ha</span>
-                                        </div>
-                                    {% endif %}
+                                    <div class="detalhe-item">
+                                        <span class="detalhe-label">Área:</span>
+                                        <span class="detalhe-valor">{% if lancamento.area != None %}{{ lancamento.area|area_ha }} ha{% else %}S/I{% endif %}</span>
+                                    </div>
                                     {% if lancamento.origem %}
                                         <div class="detalhe-item">
                                             <span class="detalhe-label">Origem:</span>

@@ -1,10 +1,12 @@
+from decimal import Decimal
+
 from django import template
-import re
 
 from dominial.utils.formatacao_utils import (
     normalizar_texto_opcional,
     abreviar_cartorio as _abreviar_cartorio,
     formatar_area_ha as _formatar_area_ha,
+    formatar_numero_br as _formatar_numero_br,
     formatar_origem_completa,
 )
 from dominial.services.observacoes_analise import (
@@ -27,10 +29,16 @@ def abreviar_cartorio(valor):
     return _abreviar_cartorio(valor)
 
 @register.filter
-def area_ha(valor, padrao="-"):
-    """Formata a área (ha) no padrão brasileiro: vírgula e 4 casas decimais."""
+def area_ha(valor, padrao="S/I"):
+    """Formata a área (ha) no padrão brasileiro; ausência aparece como S/I."""
     return _formatar_area_ha(valor, padrao)
 
+
+
+@register.filter
+def numero_br(valor, casas=2):
+    """Formata valor/quantia no padrão BR, sem milhar."""
+    return _formatar_numero_br(valor, casas)
 
 @register.filter
 def nome_autor(user):
@@ -212,3 +220,20 @@ def numero_documento_criado(lancamento):
     else:
         # Fallback para outros tipos
         return f"{tipo_lancamento.upper()}{numero_lancamento} {numero_documento}"
+
+
+@register.filter
+def area_input(valor):
+    """Preenche um input de área sem interpretar texto digitado.
+
+    Valores persistidos são canônicos e podem receber a formatação brasileira.
+    Strings podem ser o texto bruto de um POST, portanto voltam exatamente como
+    chegaram. A ausência fica vazia para não virar ``S/I`` no input.
+    """
+    if valor is None:
+        return ''
+    if isinstance(valor, str):
+        return valor
+    if isinstance(valor, (Decimal, int, float)) and not isinstance(valor, bool):
+        return _formatar_area_ha(valor, '')
+    return ''

@@ -787,18 +787,16 @@ class ExportacaoTisXlsConsolidadoTest(TestCase):
 
     # 8 -------------------------------------------------------------------
 
-    def test_area_zerada_exibe_traco_na_coluna_14(self):
-        # Os lançamentos das fixtures têm area=Decimal("0"); por decisão
-        # de produto (Hiure, 10/09/2026) área zerada é exibida como "-",
-        # nunca como "0,0000".
+    def test_area_zerada_exibe_zero_formatado_na_coluna_14(self):
+        Lancamento.objects.filter(
+            documento__imovel=self.imovel_m200
+        ).update(area=None)
         response = self._exportar(self.tis)
-        ws = self._abrir(response)["M100"]
-
-        valores_coluna_14 = [
-            ws.cell(row=linha[0].row, column=14).value for linha in ws.iter_rows()
-        ]
-        self.assertIn("-", valores_coluna_14)
-        self.assertNotIn("0,0000", valores_coluna_14)
+        workbook = self._abrir(response)
+        valores_coluna_14 = [cell.value for cell in workbook["M100"]["N"]]
+        self.assertIn("0,0000", valores_coluna_14)
+        self.assertIn("S/I", [cell.value for cell in workbook["M200"]["N"]])
+        self.assertNotIn("-", valores_coluna_14)
 
     def test_area_nao_zerada_exibe_texto_pt_br_com_quatro_casas(self):
         Lancamento.objects.filter(

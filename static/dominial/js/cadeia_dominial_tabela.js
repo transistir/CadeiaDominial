@@ -410,7 +410,7 @@ function criarLinhaLancamentoPlanilha(lancamento, documento, rowClass) {
                  <td>${lancamento.data_transacao || '-'}</td>`
             }
             <!-- Restante -->
-            <td>${lancamento.area_formatada || '-'}</td>
+            <td>${lancamento.area_formatada || 'S/I'}</td>
             <td>${lancamento.origem_formatada || '-'}</td>
             <td>${
               lancamento.keyword_encontrada
@@ -473,14 +473,12 @@ function criarLinhaLancamento(lancamento) {
         `;
     }
     
-    if (lancamento.area) {
-        html += `
-            <div class="detalhe-item">
-                <span class="detalhe-label">Área:</span>
-                <span class="detalhe-valor">${lancamento.area} ha</span>
-            </div>
-        `;
-    }
+    const areaComUnidade = lancamento.area_formatada == null || lancamento.area_formatada === '' || lancamento.area_formatada === 'S/I' ? 'S/I' : `${lancamento.area_formatada} ha`;
+
+    html += `<div class="detalhe-item">
+        <span class="detalhe-label">Área:</span>
+        <span class="detalhe-valor">${areaComUnidade}</span>
+    </div>`;
     
     if (lancamento.origem) {
         html += `

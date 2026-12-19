@@ -398,17 +398,17 @@ class ApiCamposFormatadosTest(_Issue201Fixture, TestCase):
     def test_t10786_area_e_origem_formatadas_com_dupla_origem(self):
         # Garante que os botões irmãos não alteram a origem formatada da linha.
         lancamento = self.lancamento_por_doc['T10786']
-        self.assertEqual(lancamento['area_formatada'], '-')
+        self.assertEqual(lancamento['area_formatada'], 'S/I')
         esperado = (
             f'T3280 ({self.nome_cartorio_escapado})<br>'
             f'T3281 ({self.nome_cartorio_escapado})'
         )
         self.assertEqual(lancamento['origem_formatada'], esperado)
 
-    def test_t3280_area_zero_formatada_como_traco(self):
-        # Garante que a origem escolhida mantém área zero representada por traço.
+    def test_t3280_area_zero_formatada_como_zero(self):
+        # A origem escolhida informa área zero: isso é diferente de ausência.
         self.assertEqual(
-            self.lancamento_por_doc['T3280']['area_formatada'], '-'
+            self.lancamento_por_doc['T3280']['area_formatada'], '0,0000'
         )
 
     def test_t2391_origem_de_fim_de_cadeia_formatada(self):
@@ -517,7 +517,6 @@ class TabelaJsRenderizaOQueOServidorEnviaTest(SimpleTestCase):
         codigo = (
             self.DIRETORIO_STATIC / 'js' / 'cadeia_dominial_tabela.js'
         ).read_text(encoding='utf-8')
-
         for trecho in (
             'deveExibir',
             'origemEscolhidaGlobal',
@@ -526,12 +525,13 @@ class TabelaJsRenderizaOQueOServidorEnviaTest(SimpleTestCase):
         ):
             self.assertNotIn(trecho, codigo)
 
-        self.assertIn('lancamento.area_formatada', codigo)
+        self.assertIn("<td>${lancamento.area_formatada || 'S/I'}</td>", codigo)
+        self.assertIn("lancamento.area_formatada === 'S/I'", codigo)
+        # A coluna de tabela continua sem unidade duplicada.
         self.assertIn('lancamento.origem_formatada', codigo)
 
     def test_css_nao_define_classe_documento_oculto(self):
         estilos = (
             self.DIRETORIO_STATIC / 'css' / 'cadeia_dominial_tabela.css'
         ).read_text(encoding='utf-8')
-
         self.assertNotIn('.documento-oculto', estilos)

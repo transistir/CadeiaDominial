@@ -226,7 +226,7 @@ class AreaViewTest(TestCase):
         # Round-trip: a tela de edição devolve o valor exibido e o parser o
         # re-aceita sem mudar a magnitude.
         pagina = self.client.get(url)
-        self.assertContains(pagina, "1234.5678")
+        self.assertContains(pagina, "1234,5678")
         payload["area"] = "1234.5678"
         segunda = self.client.post(url, payload)
         self.assertEqual(segunda.status_code, 302)
