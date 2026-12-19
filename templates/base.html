@@ -40,6 +40,9 @@
                 <li class="nav-item">
                     <a href="{% url 'home' %}" class="nav-link {% if request.resolver_match.url_name == 'home' %}active{% endif %}">Home</a>
                 </li>
+                <li class="nav-item">
+                    <a href="{% url 'ajuda' %}" class="nav-link {% if request.resolver_match.url_name == 'ajuda' %}active{% endif %}">Ajuda</a>
+                </li>
                 {% if user.is_staff %}
                 <li class="nav-item">
                     <a href="{% url 'admin:index' %}" class="nav-link admin-link">Admin</a>
