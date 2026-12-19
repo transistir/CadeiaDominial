@@ -61,36 +61,6 @@ class OrigemTestParte:
         self.assertEqual(origem['cartorio_nome'], 'CRI de Origem')
         self.assertFalse(Cartorios.objects.filter(nome='CRI de Origem').exists())
 
-    def test_sugestao_de_origem_remove_milhar_e_zeros(self):
-        from ia_ocr.formulario.numeros import normalizar_numero_sugerido
-
-        for entrada, esperado in (
-            ('1.234', '1234'),
-            ('1.5', '1.5'),
-            ('007', '7'),
-            ('1.234.567', '1234567'),
-        ):
-            with self.subTest(entrada=entrada):
-                self.assertEqual(
-                    normalizar_numero_sugerido(entrada), esperado
-                )
-
-    def test_prefill_da_origem_aplica_numero_sugerido(self):
-        payload = self._payload_origem(
-            numero=self._campo('007.123', '007.123'),
-        )
-        (item,) = self._prefill(payload)['origens_separadas']
-
-        self.assertEqual(item['texto'], 'T7123')
-        self.assertEqual(item['numero_origem'], '7123')
-
-    def test_sugestao_preserva_numero_misto(self):
-        from ia_ocr.formulario.numeros import normalizar_numero_sugerido
-
-        self.assertEqual(
-            normalizar_numero_sugerido('M42.718-A'), 'M42.718-A'
-        )
-
     def test_prefixo_pelo_tipo_documental(self):
         for tipo, numero, esperado in (
             ('matricula', '123', 'M123'),

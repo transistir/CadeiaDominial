@@ -6,7 +6,6 @@ from dominial.utils.documento_identidade_utils import normalizar_numero_document
 
 from .. import importacao, revisao
 from ..classe_pendencia import eh_bloqueante
-from .numeros import normalizar_numero_sugerido
 from .prefill import input_do_campo
 from .texto import _evidencia
 
@@ -52,10 +51,7 @@ def _texto_da_origem(origem, numero):
         return ''
     tipo_documento = importacao._tipo_documento_da_origem(origem, numero)
     try:
-        numero_sugerido = normalizar_numero_sugerido(numero)
-        normalizado = normalizar_numero_documento(
-            numero_sugerido, tipo_documento,
-        )
+        normalizado = normalizar_numero_documento(numero, tipo_documento)
     except (TypeError, ValueError):
         return ''
     return importacao.PREFIXO_TIPO_DOCUMENTO[tipo_documento] + normalizado

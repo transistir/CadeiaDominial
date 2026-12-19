@@ -91,7 +91,11 @@
     }
 
     inteiro = inteiro.replace(/^0+(?=\d)/, '');
-    return inteiro + (decimais ? ',' + decimais : '');
+    var candidato = inteiro + (decimais ? ',' + decimais : '');
+    if (/^\d{1,3},\d{3}$/.test(candidato)) {
+      candidato += '0';
+    }
+    return problemaAreaPtBr(candidato) ? texto : candidato;
   }
 
   global.problemaAreaPtBr = problemaAreaPtBr;
