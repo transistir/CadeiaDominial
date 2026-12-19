@@ -254,6 +254,20 @@
         // buscá-lo só no formulário não o encontraria.
         var caixa = doc.querySelector('input[name="_descartar_ato"]');
         if (!caixa) return;
+        // "Não lançar" é DESCARTE, não lançamento: o ato pode estar
+        // incompleto (sem data, sem número, sem cartório selecionado) e é
+        // justamente por isso que o analista o descarta. Com a caixa
+        // marcada a validação nativa do browser (campos required) não pode
+        // barrar o envio; o formulário manual confere o mesmo estado para
+        // pular a validação dele (lancamento_form.js).
+        var sincronizarValidacao = function () {
+            form.noValidate = caixa.checked;
+            form.setAttribute(
+                'data-descartar-ato', caixa.checked ? '1' : '',
+            );
+        };
+        caixa.addEventListener('change', sincronizarValidacao);
+        sincronizarValidacao();
         form.addEventListener('submit', function (evento) {
             if (evento.isTrusted === false) return;  // navegação por abas
             if (!caixa.checked) return;

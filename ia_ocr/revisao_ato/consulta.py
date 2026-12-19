@@ -135,9 +135,19 @@ def atos_da_revisao(extracao, dados=None, linhas=None):
     casados, avisos = casamento.casar_com_anteriores(
         extracao, vinculos, lancamentos,
         [
-            (item['indice'], item['tipo'], _numero_do_ato(item), item['lancamento_id'] is not None)
+            (
+                item['indice'],
+                item['tipo'],
+                None if item['descartado'] else _numero_do_ato(item),
+                # Descarte NÃO apaga posição (P1 Greptile): o ato descartado
+                # entra na contagem de ordinais (mesma régua do lado salvo,
+                # que conta todos os atos do documento) e sai do casamento
+                # pelo mesmo atalho do vínculo direto — não reivindica
+                # candidato nem gera aviso, e os índices seguintes não
+                # escorregam de posição.
+                item['descartado'] or item['lancamento_id'] is not None,
+            )
             for item in montados
-            if not item['descartado']
         ],
     )
     atos = []

@@ -16,6 +16,8 @@ na raiz ``/acts/N`` (``revisao_ato.descarte``), as MESMAS travas do
 - reabrir devolve a linha a ``sugerido`` e o ato volta a pendente.
 """
 
+from datetime import date
+
 from ia_ocr import revisao_ato
 from ia_ocr.models import CampoSugerido, ImportacaoIA, OcrJobTransicao
 from ia_ocr.revisao import pendencias
@@ -81,6 +83,36 @@ class DescartarAtoTest(DescarteAtoBase):
         self.assertEqual(Lancamento.objects.count(), 0)
         self.assertFalse(
             ImportacaoIA.objects.filter(modelo='Lancamento').exists(),
+        )
+
+    def test_descartar_ato_raiz_nao_gera_keyerror_em_atos_da_revisao(self):
+        """Revisão P1-2: descartada a linha raiz, o ato sai de ``dados.atos``
+        (``_contexto_revisao`` exclui o ramo) — a listagem da revisão NÃO
+        pode indexar ``por_dados`` pela chave descartada.
+
+        O ato raiz (índice 0) é o caso extremo: ele é o dono do ramo que
+        desapareceu de ``dados.atos``.
+        """
+        self._descartar(0)
+
+        atos = revisao_ato.atos_da_revisao(self.extracao)
+
+        self.assertEqual(
+            [(ato['indice'], ato['estado']) for ato in atos],
+            [(0, 'descartado'), (1, 'pendente'), (2, 'pendente')],
+        )
+        self.assertIsNone(atos[0]['lancamento_id'])
+
+    def test_descartar_ultimo_ato_nao_gera_keyerror_em_atos_da_revisao(self):
+        """P1-2, outro extremo: descartar o último ato (o job fecha
+        IMPORTADO) — a listagem continua sem KeyError."""
+        self._descartar(2)
+
+        atos = revisao_ato.atos_da_revisao(self.extracao)
+
+        self.assertEqual(
+            [(ato['indice'], ato['estado']) for ato in atos],
+            [(0, 'pendente'), (1, 'pendente'), (2, 'descartado')],
         )
 
     def test_descartado_sai_das_pendencias_e_da_sidebar_continua(self):
@@ -262,6 +294,58 @@ class ReabrirAtoTest(DescarteAtoBase):
             ' '.join(self.mensagens(resposta)),
         )
         self.assertEqual(self._estado_da_raiz(0), 'sugerido')
+
+
+class DescarteNaoDeslocaPosicaoNoCasamentoTest(DescarteAtoBase):
+    """P1 Greptile (#443): descartar um ato NÃO desloca as posições do
+    casamento dos atos SEM número (regra 2 do RT).
+
+    O descartado entra na contagem de ordinais (a posição dele é a do
+    documento) e sai do casamento pelo atalho de vínculo direto: não
+    reivindica candidato e não gera aviso. Sem isso, descartar o primeiro
+    fazia o terceiro herdar o lançamento salvo do segundo e o segundo
+    voltava a pendente para ser salvo em dobro.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.job.extracoes.all().delete()
+        payload = self._payload_de_transcricao(
+            ('construção de casa sede', 'retificação de área', 'desmembramento'),
+        )
+        primeira = self._aberta(payload)
+        self.lancamento_salvo = self._vincular(primeira, 'AV2 M237')
+        self.extracao = self._reextrair(payload)
+
+    def _vincular(self, extracao, numero):
+        lancamento = Lancamento.objects.create(
+            documento=self.documento, tipo=self.tipo_averbacao,
+            numero_lancamento=numero, data=date(2021, 3, 20),
+        )
+        ImportacaoIA.objects.create(
+            ocr_job=self.job,
+            documento_digital_id=self.job.documento_digital_id,
+            campo=CampoSugerido.objects.get(extracao=extracao, chave='/acts/1'),
+            pagina=1, modelo='Lancamento', objeto_id=lancamento.pk,
+            lancamento=lancamento, criado_por=self.usuario,
+        )
+        return lancamento
+
+    def test_descartar_o_primeiro_nao_move_o_casamento_do_segundo(self):
+        antes = revisao_ato.atos_da_revisao(self.extracao)
+        self.assertEqual(antes[1]['lancamento_id'], self.lancamento_salvo.pk)
+
+        self._descartar(0)
+
+        atos = revisao_ato.atos_da_revisao(self.extracao)
+        self.assertEqual(
+            [(a['indice'], a['estado'], a['lancamento_id']) for a in atos],
+            [
+                (0, 'descartado', None),
+                (1, 'importado', self.lancamento_salvo.pk),
+                (2, 'pendente', None),
+            ],
+        )
 
 
 class DescarteNoEmpateDaReextracaoTest(DescarteAtoBase):
