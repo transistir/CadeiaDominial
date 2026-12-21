@@ -2,7 +2,16 @@
 
 from django.contrib.staticfiles import finders
 
+from ia_ocr import services
+
 from .test_ui_card_ocr import _atributos, _elementos
+
+ORIENTACAO_MARCAS = (
+    "Para o sistema separar os atos, comece cada ato em uma linha nova com a sua "
+    "marca (ex.: R-1, AV-1, AV-2). Averbações numeradas só com '1)', '2)' na mesma "
+    "linha podem ser lidas como um ato só."
+)
+
 
 class ContratoHtmlJsTestParte:
     """O HTML oferece os ganchos que static/dominial/js/ocr_texto.js procura."""
@@ -48,4 +57,19 @@ class ContratoHtmlJsTestParte:
         self.assertIn('.btn-principal-destaque', conteudo)
         self.assertIn('font-size: 1.15em', conteudo)
         self.assertIn('padding: 14px 28px', conteudo)
+
+    def test_orientacao_de_marcas_de_atos_aparece_na_pagina_editavel(self):
+        resposta = self.client.get(self.url_tela(pagina=1))
+
+        self.assertContains(resposta, ORIENTACAO_MARCAS)
+
+    def test_orientacao_de_marcas_de_atos_aparece_na_pagina_confirmada(self):
+        services.confirmar_todas_paginas(self.job, self.dono)
+        services.confirmar_texto(self.job, self.dono)
+
+        resposta = self.client.get(self.url_tela(pagina=1))
+
+        self.assertFalse(resposta.context['editavel'])
+        self.assertContains(resposta, 'Texto confirmado')
+        self.assertContains(resposta, ORIENTACAO_MARCAS)
 

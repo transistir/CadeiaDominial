@@ -77,6 +77,16 @@ class AjudaPageTest(TestCase):
         self.assertEqual(resposta.status_code, 200)
         self.assertEqual(len(consultas), 0)
 
+    def test_orientacao_de_marcas_de_atos_esta_visivel(self):
+        resposta = self.client.get('/ajuda/')
+
+        self.assertContains(
+            resposta,
+            "Para o sistema separar os atos, comece cada ato em uma linha nova com a sua "
+            "marca (ex.: R-1, AV-1, AV-2). Averbações numeradas só com '1)', '2)' na mesma "
+            "linha podem ser lidas como um ato só.",
+        )
+
     def test_html_nao_expoe_referencias_de_implementacao(self):
         conteudo = self.client.get('/ajuda/').content.decode()
 
