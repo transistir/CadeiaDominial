@@ -7,7 +7,7 @@ import json
 from dominial.models import Pessoas
 from ia_ocr.formulario import prefill_do_ato
 
-from .payloads_extracao import payload_registro
+from .payloads_extracao import _parte, payload_registro
 
 class PartesTestParte:
     def test_partes_no_formato_do_pessoa_form(self):
@@ -37,6 +37,38 @@ class PartesTestParte:
             {'id': '', 'nome': 'Maria da Silva'},
         ])
         self.assertFalse(Pessoas.objects.filter(nome='MARIA DA SILVA').exists())
+
+    def test_nome_ja_cadastrado_sem_escolha_usa_o_do_cadastro(self):
+        # Sem acento no nome lido: o iexact do SQLite só ignora caixa ASCII.
+        # Os dois formatos do cadastro provam que a sugestão vem DELE — a
+        # conversão (``nome_de_pessoa``) só reproduziria 'Joao da Silva'.
+        for nome_no_cadastro in ('Joao da Silva', 'JOAO DA SILVA'):
+            with self.subTest(nome=nome_no_cadastro):
+                pessoa = Pessoas.objects.create(nome=nome_no_cadastro)
+                payload = payload_registro(self.job.job_id)
+                payload['acts'][0]['partes'] = [
+                    _parte('transmitente', 'JOAO DA SILVA'),
+                ]
+
+                resultado = self._prefill(payload)
+
+                self.assertEqual(resultado['transmitentes'], [
+                    {'id': '', 'nome': nome_no_cadastro},
+                ])
+                pessoa.delete()
+
+    def test_grafias_diferentes_do_mesmo_nome_no_cadastro_nao_decidem(self):
+        Pessoas.objects.create(nome='Joao Da Silva')
+        Pessoas.objects.create(nome='JOAO DA SILVA')
+        payload = payload_registro(self.job.job_id)
+        payload['acts'][0]['partes'] = [_parte('transmitente', 'JOAO DA SILVA')]
+
+        resultado = self._prefill(payload)
+
+        # Homônimos de grafias distintas: o texto lido vence (conversão).
+        self.assertEqual(resultado['transmitentes'], [
+            {'id': '', 'nome': 'Joao da Silva'},
+        ])
 
     def test_conjuge_e_parte_descartada_ficam_de_fora(self):
         extracao = self._aberta(payload_registro(self.job.job_id))

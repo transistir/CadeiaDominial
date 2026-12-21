@@ -60,6 +60,30 @@ class NomeDePessoaTest(TestCase):
             'Maria das Dores do Vale',
         )
 
+    def test_siglas_com_pontuacao_colada_permanecem(self):
+        self.assertEqual(
+            nome_de_pessoa('EMPRESA FICTÍCIA LTDA.'),
+            'Empresa Fictícia LTDA.',
+        )
+        self.assertEqual(nome_de_pessoa('AGRO SUL (S/A)'), 'Agro Sul (S/A)')
+        self.assertEqual(
+            nome_de_pessoa('EMPRESA FICTÍCIA ME, FILIAL 2'),
+            'Empresa Fictícia ME, Filial 2',
+        )
+        self.assertEqual(nome_de_pessoa('AGRO SUL S.A'), 'Agro Sul S.A')
+        self.assertEqual(nome_de_pessoa('BANCO CIA'), 'Banco CIA')
+        self.assertEqual(nome_de_pessoa('EMPRESA MEI'), 'Empresa MEI')
+
+    def test_hifen_e_apostrofo_mantem_maiuscula(self):
+        self.assertEqual(
+            nome_de_pessoa('MARIA-JOSÉ DA SILVA'), 'Maria-José da Silva',
+        )
+        self.assertEqual(nome_de_pessoa("D'ÁVILA DA SILVA"), "D'Ávila da Silva")
+
+    def test_primeiro_token_nunca_fica_minusculo(self):
+        self.assertEqual(nome_de_pessoa('DA SILVA'), 'Da Silva')
+        self.assertEqual(nome_de_pessoa('DOS SANTOS E SILVA'), 'Dos Santos e Silva')
+
     def test_misto_fica_exatamente_como_esta(self):
         self.assertEqual(nome_de_pessoa('João DA SILVA'), 'João DA SILVA')
 
@@ -79,6 +103,15 @@ class FraseTest(TestCase):
     def test_siglas_permanecem_em_maiusculas(self):
         self.assertEqual(
             frase('ESCRITURA PÚBLICA LTDA'), 'Escritura pública LTDA',
+        )
+
+    def test_siglas_com_pontuacao_colada_permanecem(self):
+        self.assertEqual(
+            frase('ESCRITURA PÚBLICA LTDA.'), 'Escritura pública LTDA.',
+        )
+        self.assertEqual(frase('CONDOMINIO (S/A)'), 'Condominio (S/A)')
+        self.assertEqual(
+            frase('EMPRESA MEI DE BOA FE'), 'Empresa MEI de boa fe',
         )
 
     def test_misto_e_nao_str_ficam_inalterados(self):
