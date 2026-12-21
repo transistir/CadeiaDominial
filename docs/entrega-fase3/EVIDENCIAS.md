@@ -98,8 +98,8 @@ Referências conferidas na base `8b28ea33` em 18/12/2026. O formato dos testes �
 
 ## IDs dos documentos usados pelo cliente
 
-Checagem somente leitura no banco de teste em 18/12/2026 localizou os seguintes
-IDs de documentos de referência usados pelo cliente:
+Checagem somente leitura no banco de teste em 18/12/2026 confirmou que os
+seguintes documentos foram usados pelo cliente na **homologação**:
 
 - `1086`
 - `1637`
@@ -107,3 +107,21 @@ IDs de documentos de referência usados pelo cliente:
 
 Somente os IDs são registrados. Os documentos `4443` e `4444` são artefatos
 descartáveis de medição e **não** são documentos do cliente.
+
+## Ajustes pós-entrega (feedback dos analistas, 18/12)
+
+Três ajustes de app saíram do retorno dos analistas após a homologação com os
+documentos acima; entrada pela issue [#441](https://github.com/transistir/CadeiaDominial/issues/441)
+é apenas o item pos-contrato:
+
+1. **Aviso ao cancelar a revisão** — confirmar "os atos não confirmados serão
+   perdidos" antes de sair do formulário com revisão ativa.
+2. **Avisos indevidos** — campo que não se aplica ao tipo do ato (ex.: forma no
+   início de matrícula) não gera pendência; observação é opcional e nunca gera
+   pendência.
+3. **Descartar ato ("não lançar")** — ato marcado como não lançável deixa de
+   contar como pendente e não é importado (atende à "seleção do que importar"
+   do contrato).
+
+O item de fração de herdeiro/nº de inventário nas observações ficou **pos-contrato**
+([#441](https://github.com/transistir/CadeiaDominial/issues/441)).
