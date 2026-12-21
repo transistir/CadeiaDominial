@@ -27,6 +27,85 @@ from .bloqueios import (
 MOTIVO_AREA_DESCARTADA = 'area_descartada'
 MOTIVO_REQUER_TRANSMISSAO = 'requer_transmissao'
 
+_DESCRICAO_MOTIVO_ATO_NAO_EXTRAIDO = {
+    'ato_vazio': 'sem campos extraídos',
+    'erro_provedor': 'falha na leitura automática',
+    'erro_interno': 'falha na leitura automática',
+    'prazo_do_job': 'tempo esgotado',
+    'limite_de_atos': 'limite de atos atingido',
+}
+
+
+def _faixas_de_ordens(ordens):
+    """Ordens ordenadas em faixas legíveis (``21–23, 25``)."""
+    faixas = []
+    inicio = anterior = ordens[0]
+    for ordem in ordens[1:]:
+        if ordem == anterior + 1:
+            anterior = ordem
+            continue
+        faixas.append(
+            str(inicio) if inicio == anterior else f'{inicio}–{anterior}',
+        )
+        inicio = anterior = ordem
+    faixas.append(
+        str(inicio) if inicio == anterior else f'{inicio}–{anterior}',
+    )
+    return ', '.join(faixas)
+
+
+def avisos_do_documento(extracao):
+    """Avisos do documento (fora do A3) prontos para o banner.
+
+    ``motivos`` entram verbatim; ``atos_nao_extraidos`` são resumidos por
+    motivo, com as ordens agrupadas em faixas. Lista vazia em extrações
+    antigas ou com metadados inválidos.
+    """
+    payload = getattr(extracao, 'payload', None)
+    if not isinstance(payload, dict):
+        payload = {}
+    meta = payload.get('meta')
+    if not isinstance(meta, dict):
+        meta = {}
+    avisos = []
+    vistos = set()
+
+    def adicionar(texto):
+        if texto and texto not in vistos:
+            vistos.add(texto)
+            avisos.append(texto)
+
+    motivos = meta.get('motivos')
+    if isinstance(motivos, list):
+        for motivo in motivos:
+            if isinstance(motivo, str) and motivo.strip():
+                adicionar(motivo)
+
+    atos = meta.get('atos_nao_extraidos')
+    if isinstance(atos, list):
+        ordens_por_motivo = {}
+        for ato in atos:
+            if not isinstance(ato, dict):
+                continue
+            ordem = ato.get('ordem')
+            motivo = ato.get('motivo')
+            if type(ordem) is not int:
+                continue
+            if not isinstance(motivo, str) or not motivo.strip():
+                continue
+            ordens_por_motivo.setdefault(motivo.strip(), set()).add(ordem)
+        for codigo, ordens in ordens_por_motivo.items():
+            ordenadas = sorted(ordens)
+            descricao = _DESCRICAO_MOTIVO_ATO_NAO_EXTRAIDO.get(
+                codigo, codigo,
+            )
+            faixas = _faixas_de_ordens(ordenadas)
+            if len(ordenadas) == 1:
+                adicionar(f'Ato {faixas} não extraído: {descricao}')
+            else:
+                adicionar(f'Atos {faixas} não extraídos: {descricao}')
+    return avisos
+
 
 def numero_divergente(extracao, documento):
     """Fragmento do banner para o número extraído, se houver valor efetivo."""
@@ -141,7 +220,10 @@ def _dedupe_por_motivo(avisos):
 
 
 def grupos_do_banner(prefill, extracao, indice, rascunho=None):
-    """``{'bloqueios': [...], 'avisos': [...]}`` do banner do ato ``indice``.
+    """``{'bloqueios': [...], 'avisos': [...], 'avisos_documento': [...]}``.
+
+    ``avisos_documento`` são os avisos do documento (fora do A3), comuns a
+    todos os atos. O restante é do banner do ato ``indice``.
 
     Sem rascunho (GET): bloqueios do prefill (início sem origem/data) mais as
     pendências bloqueantes; avisos informativos do prefill mais
@@ -164,7 +246,11 @@ def grupos_do_banner(prefill, extracao, indice, rascunho=None):
         avisos = avisos_do_formulario(prefill, extracao, indice, post=rascunho)
         avisos.extend(_area_descartada(prefill, rascunho))
         avisos = _dedupe_por_motivo(avisos)
-    return {'bloqueios': bloqueios, 'avisos': avisos}
+    return {
+        'bloqueios': bloqueios,
+        'avisos': avisos,
+        'avisos_documento': avisos_do_documento(extracao),
+    }
 
 
 def _area_descartada(prefill, post):
