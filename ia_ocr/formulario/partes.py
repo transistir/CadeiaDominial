@@ -10,17 +10,19 @@ from .texto import _evidencia
 
 
 def _chave_do_nome(nome):
-    """Chave de casamento por nome: ``casefold``; não str (ou vazio) → None."""
+    """Chave de casamento por nome: ``strip`` + ``casefold``; não str (ou
+    vazio) → None."""
     if not isinstance(nome, str) or not nome.strip():
         return None
-    return nome.casefold()
+    return nome.strip().casefold()
 
 
 def _nomes_unicos_de_cadastro(ato):
     """``{chave do nome: nome no cadastro}`` quando o cadastro só tem ele.
 
     Para parte SEM pessoa escolhida: se o cadastro ``Pessoas`` tem o nome
-    lido (``iexact``) e ele é ÚNICO — um só nome distinto, mesmo repetido em
+    lido (``iexact`` do miolo — a leitura pode vir com espaços nas bordas)
+    e ele é ÚNICO — um só nome distinto, mesmo repetido em
     várias pessoas — a sugestão é o nome COMO ESTÁ no cadastro. Homônimos de
     grafias diferentes não decidem por ninguém: sem chave na resposta, o
     texto lido vence. Uma consulta por ato (não por parte): a contagem de
@@ -34,7 +36,10 @@ def _nomes_unicos_de_cadastro(ato):
         return {}
     filtro = Q()
     for nome in nomes:
-        filtro |= Q(nome__iexact=nome)
+        # A leitura pode vir com espaços nas bordas; o ``iexact`` compara o
+        # valor inteiro, então o filtro usa o miolo (mesmo ``strip`` da
+        # chave em ``_chave_do_nome``).
+        filtro |= Q(nome__iexact=nome.strip())
     encontrados = (
         Pessoas.objects.filter(filtro)
         .values_list('nome', flat=True).distinct()
