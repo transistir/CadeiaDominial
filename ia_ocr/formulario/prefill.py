@@ -19,6 +19,7 @@ from .forma_transacao import (
     _data_transacao_do_instrumento,
     _forma_e_titulo,
 )
+from .maiusculas import frase
 from .numeros import _numero_composto, _numero_simples
 from ..revisao import _montar_dados
 from ..rotulos import analisar_rotulo
@@ -226,9 +227,16 @@ def prefill_do_ato(extracao, indice, documento, *, documentos_queryset=None):
         if evidencia is not None:
             evidencias[nome] = evidencia
 
-    def colocar_texto(chave_da_linha, valor, rotulo):
-        """Input de texto com o fallback do ``raw`` MARCADO para a tela."""
+    def colocar_texto(chave_da_linha, valor, rotulo, normalizar=None):
+        """Input de texto com o fallback do ``raw`` MARCADO para a tela.
+
+        ``normalizar`` é a apresentação do input (homologação: ``frase`` na
+        forma/título), aplicada ao que vai ao input — canônico ou ``raw``;
+        o que a evidência e as pendências descrevem segue sendo o valor lido.
+        """
         texto, veio_do_raw = _texto_com_raw(linhas, chave_da_linha, valor)
+        if normalizar is not None:
+            texto = normalizar(texto)
         colocar(chave_da_linha, texto)
         if veio_do_raw:
             sugestoes_do_raw.append(_pendencia_do_texto_do_raw(rotulo))
@@ -270,13 +278,18 @@ def prefill_do_ato(extracao, indice, documento, *, documentos_queryset=None):
     ) = _forma_e_titulo(ato.forma, ato.titulo)
     forma, aviso_da_forma = forma_do_vocabulario(forma_lida)
     if houve_swap:
-        colocar(f'{chave}/forma', forma, f'{chave}/titulo')
-        colocar(f'{chave}/titulo', titulo_lido, f'{chave}/forma')
+        # Mesma apresentação do input: caixa mista no que vai aos campos —
+        # a pendência e a data do instrumento seguem no valor original.
+        colocar(f'{chave}/forma', frase(forma), f'{chave}/titulo')
+        colocar(f'{chave}/titulo', frase(titulo_lido), f'{chave}/forma')
     else:
         # Sem canônico, o ``raw`` é só a sugestão do input: swap, vocabulário
-        # e data do instrumento seguem lendo o canônico do A3.
-        colocar_texto(f'{chave}/forma', forma, ROTULO_DA_FORMA)
-        colocar_texto(f'{chave}/titulo', titulo_lido, ROTULO_DO_TITULO)
+        # e data do instrumento seguem lendo o canônico do A3. Caixa mista na
+        # apresentação (só conversa com valor inteiro em maiúsculas).
+        colocar_texto(f'{chave}/forma', forma, ROTULO_DA_FORMA, normalizar=frase)
+        colocar_texto(
+            f'{chave}/titulo', titulo_lido, ROTULO_DO_TITULO, normalizar=frase,
+        )
 
     id_transmissao, nome_transmissao = _cartorio(
         ato.cartorio_transmissao_id, ato.cartorio_transmissao_nome,

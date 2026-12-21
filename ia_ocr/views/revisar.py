@@ -44,7 +44,7 @@ from dominial.views.lancamento_views import _build_novo_lancamento_context
 from .. import formulario, revisao_ato, services, views
 from ..models import OcrJob
 from .jobs import _contexto_job, _kwargs_job
-from .resposta import _url_ato, _url_entrada, _url_tela
+from .resposta import _url_ato, _url_entrada, _url_pdf, _url_tela
 from .revisar_descarte import descartar, mostrar_ato_descartado, reabrir
 from .revisar_extras import (
     _destino_da_navegacao, _fora_da_revisao, _url_documento, mostrar_duplicata,
@@ -387,11 +387,11 @@ def _mostrar_ato(request, tis, imovel, documento, job, extracao, kwargs_job,
                 and rascunho.get('descartar_area') == '1'
             ),
             'nao_lancar': bool(
-                rascunho is not None
-                and rascunho.get('_descartar_ato') == '1'
+                rascunho is not None and rascunho.get('_descartar_ato') == '1'
             ),
             'restaurado': restaurado,
             'url_texto': _url_tela(kwargs_job),
+            'url_pdf': _url_pdf(tis, imovel, documento, job),
             'url_documento': _url_documento(tis, imovel, documento),
         },
     })

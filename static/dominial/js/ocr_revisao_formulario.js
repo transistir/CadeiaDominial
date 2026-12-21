@@ -7,7 +7,9 @@
  *
  * 1. Evidência por campo: lê o JSON de #ia-evidencias ({input: {pagina,
  *    trecho, confianca_baixa}}) e põe um selo "p. N" ao lado do input; o
- *    clique abre o trecho lido (já mascarado pelo servidor) e o link da página.
+ *    clique abre o trecho lido (já mascarado pelo servidor) e o link da
+ *    página — no PDF original (data-url-pdf do banner, âncora #page=N) ou,
+ *    sem ele, no texto lido com ?pagina=N.
  * 2. Navegação entre atos sem perder a digitação: o clique numa aba pendente
  *    envia o formulário com `_ir_para`, e o servidor guarda o rascunho na
  *    sessão. Sem JS a aba é um link comum (GET).
@@ -131,7 +133,7 @@
         return Array.prototype.slice.call(form.querySelectorAll(seletor));
     }
 
-    function criarSelo(doc, info, urlTexto) {
+    function criarSelo(doc, info, urlTexto, urlPdf) {
         var selo = doc.createElement('button');
         selo.type = 'button';
         selo.className = 'ia-evidencia-selo' + (info.confianca_baixa ? ' ia-evidencia-baixa' : '');
@@ -149,9 +151,13 @@
             trecho.textContent = info.trecho;  // textContent: nada vira HTML
             detalhe.appendChild(trecho);
         }
-        if (info.pagina && urlTexto) {
+        if (info.pagina && (urlPdf || urlTexto)) {
             var link = doc.createElement('a');
-            link.href = urlTexto + '?pagina=' + encodeURIComponent(info.pagina);
+            // Com PDF do job: âncora #page=N no PDF original; sem ele, o
+            // fallback histórico é o texto lido com ?pagina=N.
+            link.href = (urlPdf || urlTexto)
+                + (urlPdf ? '#page=' : '?pagina=')
+                + encodeURIComponent(info.pagina);
             link.target = '_blank';
             link.rel = 'noopener';
             link.textContent = ' ver a página ' + info.pagina;
@@ -166,10 +172,10 @@
         return { selo: selo, detalhe: detalhe };
     }
 
-    function anexarEvidencias(doc, form, evidencias, urlTexto) {
+    function anexarEvidencias(doc, form, evidencias, urlTexto, urlPdf) {
         Object.keys(evidencias).forEach(function (nome) {
             camposDoInput(form, nome).forEach(function (campo) {
-                var par = criarSelo(doc, evidencias[nome], urlTexto);
+                var par = criarSelo(doc, evidencias[nome], urlTexto, urlPdf);
                 var pai = campo.parentNode;
                 pai.insertBefore(par.selo, campo.nextSibling);
                 pai.insertBefore(par.detalhe, par.selo.nextSibling);
@@ -280,12 +286,13 @@
         if (!form) return;
         var banner = doc.getElementById('ia-revisao-banner');
         var urlTexto = banner ? banner.getAttribute('data-url-texto') : '';
+        var urlPdf = banner ? banner.getAttribute('data-url-pdf') || '' : '';
         restaurarNumerosDeOrigem(doc);
         doc.addEventListener('input', lembrarDigitacaoDaOrigem, true);
         doc.addEventListener('input', function (evento) {
             reaplicarDigitacaoDaOrigem(evento, janela);
         }, false);
-        anexarEvidencias(doc, form, lerEvidencias(doc), urlTexto);
+        anexarEvidencias(doc, form, lerEvidencias(doc), urlTexto, urlPdf);
         ligarAbas(doc, janela, form);
         ligarCancelamento(doc, janela);
         ligarNaoLancar(doc, janela, form);
