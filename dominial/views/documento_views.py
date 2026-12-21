@@ -10,6 +10,7 @@ from django.db.models import ProtectedError
 from ..models import Documento, DocumentoTipo, Imovel, TIs, Cartorios, Lancamento
 from ..managers import documentos_for_user
 from ..forms import ImovelForm
+from ..services.documento_form_service import DocumentoFormService
 from ..services.documento_service import DocumentoService
 from ..services.lancamento_documento_service import LancamentoDocumentoService
 from ..services.lancamento_origem_leitura_service import LancamentoOrigemLeituraService
@@ -67,29 +68,28 @@ def novo_documento(request, tis_id, imovel_id):
     tis = get_object_or_404(TIs, id=tis_id)
     imovel = get_object_or_404(Imovel.objects.for_user(request.user), id=imovel_id, terra_indigena_id=tis)
     
-    # Otimização: usar select_related para cartórios
     cartorios = Cartorios.objects.all().select_related().order_by('nome')
     tipos_documento = DocumentoTipo.objects.all().order_by('tipo')
-    
+
+    documento = None
     if request.method == 'POST':
-        sucesso, mensagem = DocumentoService.criar_documento(request, imovel)
-        
-        if sucesso:
-            messages.success(request, f'Documento "{mensagem}" criado com sucesso!')
-            # Invalidar cache do imóvel
+        resultado = DocumentoFormService.criar_documento_do_form(request, imovel)
+        if resultado.sucesso:
+            messages.success(request, f'Documento "{resultado.documento.numero}" criado com sucesso!')
             CacheService.invalidate_documentos_imovel(imovel.id)
             CacheService.invalidate_tronco_principal(imovel.id)
-            return redirect('documentos', tis_id=tis.id, imovel_id=imovel.id)
-        else:
-            messages.error(request, mensagem)
-    
+            return redirect('documento_detalhado', tis_id=tis.id, imovel_id=imovel.id, documento_id=resultado.documento.pk)
+        messages.error(request, resultado.erro)
+        documento = resultado.rascunho
+
     context = {
         'tis': tis,
         'imovel': imovel,
+        'documento': documento,
         'cartorios': cartorios,
         'tipos_documento': tipos_documento,
     }
-    
+
     return render(request, 'dominial/documento_form.html', context)
 
 @login_required

@@ -215,3 +215,37 @@ class SmokeFluxoIA265Test(OcrServiceBackendBase, TestCase):
             if no['id'] == self.documento.pk
         )
         self.assertEqual(no_json['lancamentos_count'], 1)
+
+    def test_novo_documento_manual_e_anexo_pdf(self):
+        """Caminho #265/#439 sem IA: novo documento → anexar PDF (hotfix 500)."""
+        kwargs_novo = {'tis_id': self.ti.pk, 'imovel_id': self.imovel.pk}
+        tela = self.client.get(reverse('novo_documento', kwargs=kwargs_novo))
+        self.assertEqual(tela.status_code, 200)
+        self.assertContains(tela, 'Criar Documento')
+
+        resposta = self.client.post(reverse('novo_documento', kwargs=kwargs_novo), {
+            'numero': 'M240',
+            'tipo': str(DocumentoTipo.objects.get(tipo='matricula').pk),
+            'data': '2026-04-02', 'cartorio_id': str(self.cartorio.pk),
+            'cartorio': self.cartorio.nome, 'livro': '1', 'folha': '5',
+            'origem': 'Origem sintética smoke',
+            'observacoes': 'Documento sintético do smoke.',
+        })
+        self.assertEqual(resposta.status_code, 302)
+        documento = Documento.objects.get(numero='M240', imovel=self.imovel)
+        self.assertEqual(documento.cartorio, self.cartorio)
+        self.assertEqual(documento.folha, '')  # #138: matrícula não tem folha
+
+        url_upload = reverse('upload_documento_digital', kwargs={
+            'tis_id': self.ti.pk, 'imovel_id': self.imovel.pk,
+            'documento_id': documento.pk,
+        })
+        self.assertEqual(self.client.get(url_upload).status_code, 200)
+        upload = self.client.post(url_upload, {'arquivo': SimpleUploadedFile(
+            'novo-documento-smoke.pdf', self._pdf(textos=[None]),
+            content_type='application/pdf',
+        )})
+        self.assertRedirects(upload, url_upload, fetch_redirect_response=False)
+        anexo = documento.arquivos_digitais.get()
+        self.assertEqual(anexo.nome_original, 'novo-documento-smoke.pdf')
+        self.assertEqual(anexo.tipo_mime, 'application/pdf')

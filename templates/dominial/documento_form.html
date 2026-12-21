@@ -83,9 +83,15 @@
             <button type="submit" class="btn btn-primary">
                 {% if modo_edicao %}Atualizar{% else %}Criar{% endif %} Documento
             </button>
+            {% if modo_edicao %}
             <a href="{% url 'documento_detalhado' tis_id=tis.id imovel_id=imovel.id documento_id=documento.id %}" class="btn btn-secondary">
                 Cancelar
             </a>
+            {% else %}
+            <a href="{% url 'selecionar_documento_lancamento' tis_id=tis.id imovel_id=imovel.id %}" class="btn btn-secondary">
+                Cancelar
+            </a>
+            {% endif %}
         </div>
     </form>
 </div>
