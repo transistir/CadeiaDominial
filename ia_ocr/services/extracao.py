@@ -86,6 +86,36 @@ def _valor_nao_vazio(valor):
     return bool(valor.strip()) if isinstance(valor, str) else valor is not None
 
 
+def _motivos_do_documento(envelope):
+    """Avisos textuais do envelope, só strings não vazias (strip)."""
+    motivos = envelope.get('motivos')
+    if not isinstance(motivos, list):
+        return []
+    return [
+        motivo.strip() for motivo in motivos
+        if isinstance(motivo, str) and motivo.strip()
+    ]
+
+
+def _atos_nao_extraidos_do_documento(envelope):
+    """Lista sanitizada de atos não extraídos: ``ordem`` int e ``motivo`` str."""
+    atos = envelope.get('atos_nao_extraidos')
+    if not isinstance(atos, list):
+        return []
+    resultado = []
+    for ato in atos:
+        if not isinstance(ato, dict):
+            continue
+        ordem = ato.get('ordem')
+        motivo = ato.get('motivo')
+        if type(ordem) is not int:
+            continue
+        if not isinstance(motivo, str) or not motivo.strip():
+            continue
+        resultado.append({'ordem': ordem, 'motivo': motivo.strip()})
+    return resultado
+
+
 def solicitar_extracao(
     job, usuario, extracao_id=None, somente_se_inexistente=False,
 ) -> ExtracaoSugerida:
@@ -194,13 +224,21 @@ def solicitar_extracao(
             payload = enriquecer_payload(
                 payload_servico, services.IndicePessoas(), IndiceCartorios(),
             )
+            meta_payload = payload.get('meta')
+            if not isinstance(meta_payload, dict):
+                meta_payload = {}
+                payload['meta'] = meta_payload
             if isinstance(numero_extraido, dict) and any(
                 _valor_nao_vazio(numero_extraido.get(chave))
                 for chave in ('raw', 'normalized')
             ):
-                payload.setdefault('meta', {})['numero_extraido'] = dict(
-                    numero_extraido,
-                )
+                meta_payload['numero_extraido'] = dict(numero_extraido)
+            motivos = _motivos_do_documento(envelope)
+            if motivos:
+                meta_payload['motivos'] = motivos
+            atos_nao_extraidos = _atos_nao_extraidos_do_documento(envelope)
+            if atos_nao_extraidos:
+                meta_payload['atos_nao_extraidos'] = atos_nao_extraidos
             extracao = ExtracaoSugerida.objects.create(
                 ocr_job=travado,
                 payload_servico=payload_servico,

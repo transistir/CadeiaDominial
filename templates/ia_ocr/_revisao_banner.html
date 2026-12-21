@@ -33,6 +33,16 @@
         {{ revisao_ia.aviso_pode_ja_salvo }}
     </p>
     {% endif %}
+    {% if revisao_ia.avisos_documento %}
+    <div class="alert alert-warning ia-revisao-avisos-documento" role="alert">
+        <strong>Aviso da extração:</strong>
+        <ul>
+            {% for aviso in revisao_ia.avisos_documento %}
+            <li>{{ aviso }}</li>
+            {% endfor %}
+        </ul>
+    </div>
+    {% endif %}
     <p>
         <a href="{{ revisao_ia.url_texto }}" target="_blank" rel="noopener">Abrir o texto lido do documento</a>
         · <a href="{{ revisao_ia.url_pdf }}" target="_blank" rel="noopener">Ver o PDF original</a>
