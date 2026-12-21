@@ -1,6 +1,9 @@
 """Cenários de salvar o ato (incluindo o rollback do erro interno) — migração
 VERBATIM de ``ia_ocr/tests/test_revisao_formulario_view.py`` (Etapa 12 do
-plano de 400 linhas). Corpos e nomes de classes preservados.
+plano de 400 linhas). Corpos e nomes de classes preservados; EXCEÇÃO da
+homologação (caixa mista nos nomes sem cadastro): as asserções de
+``nome_digitado``/digitação preservada em ``SalvarAtoTest`` e
+``DuplicataTest`` acompanham a nova apresentação do prefill.
 """
 
 import re
@@ -33,9 +36,12 @@ class SalvarAtoTest(RevisaoFormularioBase):
         self.assertEqual(
             sorted(lancamento.pessoas.values_list('tipo', 'nome_digitado')),
             [
-                ('adquirente', 'PEDRO SANTOS'),
-                ('transmitente', 'JOÃO DA SILVA'),
-                ('transmitente', 'MARIA DA SILVA'),
+                # Homologação: sem cadastro, a sugestão CAIXA ALTA sai em
+                # caixa mista no formulário — o que o revisor salva (sem
+                # editar) é o nome como apresentado.
+                ('adquirente', 'Pedro Santos'),
+                ('transmitente', 'João da Silva'),
+                ('transmitente', 'Maria da Silva'),
             ],
         )
 
@@ -277,7 +283,9 @@ class DuplicataTest(RevisaoFormularioBase):
         html = resposta.content.decode()
         self.assertIn('texto digitado', html)
         self.assertRegex(html, r'name="numero_lancamento_simples"[^>]*value="7"')
-        self.assertIn('JOÃO DA SILVA', html)
+        # Mesmo erro, a digitação (aqui a sugestão em caixa mista do prefill)
+        # volta na tela — não o valor lido CAIXA ALTA do A3.
+        self.assertIn('João da Silva', html)
 
     def test_erro_interno_nao_vaza_e_nao_deixa_gravar_pela_metade(self):
         from unittest import mock

@@ -1,5 +1,6 @@
 """Partes do ato: transmitentes e adquirentes no formato do ``_pessoa_form.html``."""
 
+from .maiusculas import nome_de_pessoa
 from .prefill import input_do_campo
 from .texto import _evidencia
 
@@ -9,8 +10,9 @@ def _partes(ato, linhas, nomes_pessoas, evidencias):
 
     Cadastro escolhido: nome e id do CADASTRO — o serviço do formulário só
     reaproveita a pessoa vinculada quando o texto digitado é igual ao nome
-    dela. Sem escolha (ou "criar novo"): o nome lido, id vazio. CPF/RG não
-    entram (regra I-11f); ver ``_lidos_sem_campo``.
+    dela. Sem escolha (ou "criar novo"): o nome lido em caixa mista quando
+    chegou inteiro em maiúsculas (só apresentação; ver ``maiusculas``), id
+    vazio. CPF/RG não entram (regra I-11f); ver ``_lidos_sem_campo``.
     """
     listas = {'transmitente': [], 'adquirente': []}
     for parte in ato.partes:
@@ -21,7 +23,9 @@ def _partes(ato, linhas, nomes_pessoas, evidencias):
             nomes_pessoas.get(parte.pessoa_id)
             if parte.pessoa_id is not None else None
         )
-        nome = (nome_do_cadastro or parte.nome or '').strip()
+        nome = (
+            nome_do_cadastro or nome_de_pessoa(parte.nome) or ''
+        ).strip()
         if not nome:
             continue
         lista.append({

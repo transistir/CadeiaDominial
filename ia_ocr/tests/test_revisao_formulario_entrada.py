@@ -65,7 +65,8 @@ class EntradaETelaTest(RevisaoFormularioBase):
             html,
             r'<option value="%s"[^>]*selected' % self.tipo_registro.pk,
         )
-        for nome in ('JOÃO DA SILVA', 'MARIA DA SILVA', 'PEDRO SANTOS'):
+        # Sem cadastro, a sugestão do nome CAIXA ALTA sai em caixa mista.
+        for nome in ('João da Silva', 'Maria da Silva', 'Pedro Santos'):
             self.assertIn(f'value="{nome}"', html)
 
     def test_sidebar_lista_os_atos_com_estado(self):

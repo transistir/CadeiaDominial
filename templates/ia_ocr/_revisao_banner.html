@@ -4,6 +4,7 @@
   nenhum CPF/RG aparece aqui.
 {% endcomment %}
 <section class="alert alert-info ia-revisao-banner" id="ia-revisao-banner"
+         data-url-pdf="{{ revisao_ia.url_pdf }}"
          data-url-texto="{{ revisao_ia.url_texto }}" aria-label="Revisão da extração">
     <p class="ia-revisao-titulo">
         <strong>Revisão da extração · ato {{ revisao_ia.posicao }} de {{ revisao_ia.total }}</strong>
@@ -34,6 +35,7 @@
     {% endif %}
     <p>
         <a href="{{ revisao_ia.url_texto }}" target="_blank" rel="noopener">Abrir o texto lido do documento</a>
+        · <a href="{{ revisao_ia.url_pdf }}" target="_blank" rel="noopener">Ver o PDF original</a>
         · <a href="{{ revisao_ia.url_documento }}">Voltar ao documento</a>
     </p>
     {% if revisao_ia.restaurado %}

@@ -36,6 +36,19 @@ def _url_entrada(kwargs_job):
     return reverse('revisar_job_ocr', kwargs=kwargs_job)
 
 
+def _url_pdf(tis, imovel, documento, job):
+    """URL do PDF original do arquivo digital do job (homologação).
+
+    Mesma rota da hierarquia TI→Imóvel→Documento→arquivo: o banner da
+    revisão publica ``data-url-pdf`` e o JS linka a página da evidência
+    (``#page=N``); o fallback continua a URL do texto lido.
+    """
+    return reverse('servir_documento_digital', kwargs={
+        'tis_id': tis.pk, 'imovel_id': imovel.pk,
+        'documento_id': documento.pk, 'arquivo_id': job.documento_digital_id,
+    })
+
+
 def _numero_pagina(bruto):
     """Número de página vindo da requisição, ou None se não for um.
 

@@ -13,12 +13,13 @@ class PartesTestParte:
     def test_partes_no_formato_do_pessoa_form(self):
         resultado = self._prefill(payload_registro(self.job.job_id))
 
+        # Sem cadastro, o nome lido CAIXA ALTA vira sugestão em caixa mista.
         self.assertEqual(resultado['transmitentes'], [
-            {'id': '', 'nome': 'JOÃO DA SILVA'},
-            {'id': '', 'nome': 'MARIA DA SILVA'},
+            {'id': '', 'nome': 'João da Silva'},
+            {'id': '', 'nome': 'Maria da Silva'},
         ])
         self.assertEqual(resultado['adquirentes'], [
-            {'id': '', 'nome': 'PEDRO SANTOS'},
+            {'id': '', 'nome': 'Pedro Santos'},
         ])
 
     def test_pessoa_escolhida_leva_id_e_nome_do_cadastro(self):
@@ -33,7 +34,7 @@ class PartesTestParte:
 
         self.assertEqual(resultado['transmitentes'], [
             {'id': str(pessoa.pk), 'nome': 'João da Silva (cadastro)'},
-            {'id': '', 'nome': 'MARIA DA SILVA'},
+            {'id': '', 'nome': 'Maria da Silva'},
         ])
         self.assertFalse(Pessoas.objects.filter(nome='MARIA DA SILVA').exists())
 
@@ -49,7 +50,7 @@ class PartesTestParte:
         resultado = prefill_do_ato(extracao, 0, self.documento)
 
         self.assertEqual(resultado['transmitentes'], [
-            {'id': '', 'nome': 'MARIA DA SILVA'},
+            {'id': '', 'nome': 'Maria da Silva'},
         ])
         self.assertEqual(resultado['adquirentes'], [])
 

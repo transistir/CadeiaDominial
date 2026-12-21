@@ -12,13 +12,9 @@ const api = require(path.join(
 class Falso {
     constructor(atributos = {}) {
         Object.assign(this, { value: '', id: '', textContent: '', hidden: false, className: '' }, atributos);
-        this.filhos = [];
-        this.parentNode = null;
-        this.consultas = {};
-        this.attrs = {};
-        this.ouvintes = {};
-        const eu = this;
-        this.classes = new Set();
+        this.filhos = []; this.parentNode = null;
+        this.consultas = {}; this.attrs = {}; this.ouvintes = {};
+        const eu = this; this.classes = new Set();
         this.classList = {
             add: (nome) => eu.classes.add(nome),
             remove: (nome) => eu.classes.delete(nome),
@@ -44,10 +40,7 @@ class Falso {
     querySelector(seletor) { return this.querySelectorAll(seletor)[0] || null; }
 }
 
-const documentoFalso = () => ({
-    createElement: () => new Falso(),
-    getElementById: () => null,
-});
+const documentoFalso = () => ({ createElement: () => new Falso(), getElementById: () => null });
 
 let casos = 0;
 function caso(nome, funcao) {
@@ -165,6 +158,21 @@ caso('o selo mostra a página, abre o trecho por textContent e linka a página',
     assert.equal(selo.classes.has('ia-evidencia-foco'), true);
     campo.disparar('blur');
     assert.equal(selo.classes.has('ia-evidencia-foco'), false);
+});
+
+caso('com url do PDF o selo linka #page=N; sem ela segue no texto com ?pagina=', () => {
+    const evidencias = { data: { pagina: 3, trecho: 'x', confianca_baixa: false } };
+    const linkDe = (urlPdf) => {
+        const campo = new Falso(), pai = new Falso();
+        pai.appendChild(campo);
+        const form = new Falso();
+        form.consultas = { '[name="data"]': [campo] };
+        api.anexarEvidencias(documentoFalso(), form, evidencias, '/texto/', urlPdf);
+        return pai.filhos[2].filhos[1];
+    };
+    assert.equal(linkDe('/arquivo/4/').href, '/arquivo/4/#page=3');
+    assert.ok(!linkDe('/arquivo/4/').href.includes('?pagina='));
+    assert.equal(linkDe('').href, '/texto/?pagina=3');
 });
 
 caso('partes: a posição vale DENTRO da seção — o selo acompanha o campo de cada uma (#341, M5)', () => {
