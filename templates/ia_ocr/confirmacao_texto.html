@@ -59,6 +59,10 @@
         <div class="alert alert-success" data-ocr-instrucao>Texto confirmado</div>
         {% endif %}
 
+        <div class="alert alert-info" data-ocr-orientacao-marcas>
+            Para o sistema separar os atos, comece cada ato em uma linha nova com a sua marca (ex.: R-1, AV-1, AV-2). Averbações numeradas só com '1)', '2)' na mesma linha podem ser lidas como um ato só.
+        </div>
+
         {% if instrucoes_texto %}
         <div class="alert alert-secondary" data-ocr-instrucoes-texto>
             <strong>Instruções para revisar o texto:</strong>
