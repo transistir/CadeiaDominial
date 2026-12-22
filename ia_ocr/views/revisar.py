@@ -48,7 +48,7 @@ from .resposta import _url_ato, _url_entrada, _url_pdf, _url_tela
 from .revisar_descarte import descartar, mostrar_ato_descartado, reabrir
 from .revisar_extras import (
     _destino_da_navegacao, _fora_da_revisao, _url_documento,
-    mostrar_duplicata, origens_adicionais_do_ato, reextrair_do_banner,
+    mostrar_duplicata, origens_adicionais_do_contexto, reextrair_do_banner,
 )
 from .revisar_sem_atos import destino_sem_atos
 
@@ -330,14 +330,12 @@ def _mostrar_ato(request, tis, imovel, documento, job, extracao, kwargs_job,
         raise Http404('Ato inexistente.')
     if rascunho is not None:
         estado = revisao_ato.estado_do_formulario(rascunho)
-        origens_extras = []  # o rascunho já tem TODAS as linhas do POST
     else:
         estado = {
             chave: prefill[chave] for chave in (
                 'form_data', 'origens_separadas', 'transmitentes', 'adquirentes',
             )
         }
-        origens_extras = origens_adicionais_do_ato(extracao, ato)
 
     # Mesmo contexto do GET/erro do formulário manual: tipos, cartórios,
     # herança de cartório, ``is_primeiro_lancamento`` etc.
@@ -360,7 +358,7 @@ def _mostrar_ato(request, tis, imovel, documento, job, extracao, kwargs_job,
             'rotulo': ato['rotulo'],
             'pode_ja_salvo': bool(ato.get('pode_ja_salvo')),
             'aviso_pode_ja_salvo': ato.get('aviso') or '',
-            'origens_adicionais': origens_extras,
+            **origens_adicionais_do_contexto(extracao, ato, rascunho),
             'salvos': sum(
                 1 for item in atos if item['estado'] == revisao_ato.ESTADO_IMPORTADO
             ),

@@ -153,8 +153,10 @@ def _origens_por_ato_do_documento(envelope):
     origens lidas do documento.
 
     ``ordem_ato`` int (1-based, o ``ordem`` do ato no A3) e ``origens`` lista
-    de dicts; a entrada sem nenhuma origem válida sai — o que sobra é o que a
-    tela pode mostrar. O ``origem`` único do A3 segue intacto.
+    de dicts; item inválido vira ``None`` na MESMA posição — a 1ª é a que o
+    A3 modela, e compactar a lista deslocava as seguintes (a tela trocava
+    qual origem era extra). A entrada sem NENHUMA origem válida sai — o que
+    sobra é o que a tela pode mostrar. O ``origem`` único do A3 segue intacto.
     """
     entradas = envelope.get('origens_por_ato')
     if not isinstance(entradas, list):
@@ -169,13 +171,8 @@ def _origens_por_ato_do_documento(envelope):
         origens_brutas = entrada.get('origens')
         if not isinstance(origens_brutas, list):
             continue
-        origens = [
-            origem for origem in (
-                _origem_do_documento(origem) for origem in origens_brutas
-            )
-            if origem is not None
-        ]
-        if not origens:
+        origens = [_origem_do_documento(origem) for origem in origens_brutas]
+        if not any(origem is not None for origem in origens):
             continue
         resultado.append({'ordem_ato': ordem, 'origens': origens})
     return resultado

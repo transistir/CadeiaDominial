@@ -140,5 +140,46 @@ class PersistenciaOrigensPorAtoTest(ExtracaoFixtureMixin, TestCase):
                 {'numero': 'M12'},
                 {'numero': 'M13'},
                 {'numero': 'M14'},
+                None,
+            ],
+        }])
+
+    def test_item_invalido_no_meio_vira_placeholder_e_preserva_a_posicao(self):
+        # A 1ª posição é a origem que o A3 modela: um item inválido não pode
+        # deslocar as seguintes, senão a tela troca qual origem é "extra"
+        # (review P2). O placeholder ``None`` ocupa o índice do inválido.
+        self.envelope['origens_por_ato'] = [
+            {
+                'ordem_ato': 1,
+                'origens': [
+                    _origem(),
+                    'não é dict',
+                    {'numero': 42},
+                    _origem(tipo='transcricao', numero='T5.555', livro='7',
+                            folha='44', data=None, evidencia_pagina=3),
+                ],
+            },
+        ]
+
+        extracao = services.solicitar_extracao(self.job, self.usuario)
+        extracao.refresh_from_db()
+
+        self.assertEqual(extracao.payload['meta']['origens_por_ato'], [{
+            'ordem_ato': 1,
+            'origens': [
+                {
+                    'numero': '06.378', 'tipo': 'matricula', 'livro': '2',
+                    'data': '2023-11-23',
+                    'cartorio': 'REGISTRO DE IMÓVEIS SINTÉTICO',
+                    'evidencia_pagina': 2,
+                },
+                None,
+                None,
+                {
+                    'numero': 'T5.555', 'tipo': 'transcricao', 'livro': '7',
+                    'folha': '44',
+                    'cartorio': 'REGISTRO DE IMÓVEIS SINTÉTICO',
+                    'evidencia_pagina': 3,
+                },
             ],
         }])

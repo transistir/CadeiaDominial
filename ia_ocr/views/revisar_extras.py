@@ -208,9 +208,11 @@ def origens_adicionais_do_ato(extracao, ato):
     modela a PRIMEIRA (linha 0 do formulário, pelo prefill), então aqui segue
     só o que ele não modela — e só para o ato de início de matrícula, casado
     pelo ``ordem_ato`` do envelope com o ``ordem`` do ato no A3. Os itens já
-    chegam sanitizados na persistência; fora do formato esperado (ou sem
-    segunda origem), nada é entregue. Nunca cria CampoSugerido nem pendência:
-    o JSON vai ao template para o JS montar as linhas do formulário manual.
+    chegam sanitizados na persistência, com ``None`` guardando a posição dos
+    inválidos (a 1ª é a que o A3 modela — os placeholders são ignorados, sem
+    deslocar as seguintes); fora do formato esperado (ou sem segunda origem),
+    nada é entregue. Nunca cria CampoSugerido nem pendência: o JSON vai ao
+    template para o JS montar as linhas do formulário manual.
     """
     if not ato.get('eh_inicio'):
         return []
@@ -227,6 +229,23 @@ def origens_adicionais_do_ato(extracao, ato):
     if not isinstance(origens, list) or len(origens) < 2:
         return []
     return [origem for origem in origens[1:] if isinstance(origem, dict)]
+
+
+def origens_adicionais_do_contexto(extracao, ato, rascunho):
+    """``origens_adicionais`` + a flag do aviso para o contexto ``revisao_ia``.
+
+    O aviso ("origens adicionais lidas do documento") existe quando a
+    EXTRAÇÃO traz mais de uma origem para este ato de início de matrícula —
+    não quando um rascunho tem origens à mão num documento 3.4 (sem
+    ``origens_por_ato``), que nada foi lido. Com rascunho as linhas do POST
+    já estão na tela: as extras não voltam ao JSON/JS (duplicariam linha) e
+    o aviso fica só pela flag.
+    """
+    extras = origens_adicionais_do_ato(extracao, ato)
+    return {
+        'origens_adicionais': [] if rascunho is not None else extras,
+        'avisar_origens_adicionais': bool(extras),
+    }
 
 
 def _dados_do_formulario(post):

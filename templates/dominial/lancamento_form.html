@@ -166,8 +166,8 @@
         </div>
 
         <!-- Campo de área e origem -->
-        {% if revisao_ia.origens_adicionais or revisao_ia and origens_separadas|length > 1 %}
-        <div class="alert alert-warning ia-origens-adicionais" role="alert">
+        {% if revisao_ia.origens_adicionais or revisao_ia.avisar_origens_adicionais %}
+        <div class="alert alert-warning ia-origens-adicionais" role="status">
             origens adicionais lidas do documento: confira
         </div>
         {% endif %}
