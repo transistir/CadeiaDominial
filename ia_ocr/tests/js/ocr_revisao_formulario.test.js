@@ -275,7 +275,7 @@ caso('cancelar a revisão pergunta antes de sair; confirmar deixa navegar', () =
     assert.deepEqual(impedidos, []);
     assert.deepEqual(
         perguntas,
-        ['Os atos não confirmados serão perdidos. Deseja sair?'],
+        ['Os atos não salvos serão perdidos. Deseja sair?'],
     );
 });
 

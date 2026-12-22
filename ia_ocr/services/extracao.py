@@ -34,6 +34,10 @@ logger = logging.getLogger(__name__)
 def _validar_solicitacao_extracao(job, extracao_id, somente_se_inexistente=False):
     if job.status not in {
         estados.CONCLUIDO, estados.TEXTO_CONFIRMADO, estados.EXTRAIDO,
+        # Reextração da revisão ("Extrair novamente"): em `revisado` o job
+        # não transiciona no fim (só `concluido`/`texto_confirmado` viram
+        # `extraido`) — a revisão segue válida em extraido/revisado.
+        estados.REVISADO,
     }:
         raise ExtracaoRecusada('estado_invalido')
     vigente = job.extracao_vigente()

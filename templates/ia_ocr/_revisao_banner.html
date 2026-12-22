@@ -46,8 +46,17 @@
     <p>
         <a href="{{ revisao_ia.url_texto }}" target="_blank" rel="noopener">Abrir o texto lido do documento</a>
         · <a href="{{ revisao_ia.url_pdf }}" target="_blank" rel="noopener">Ver o PDF original</a>
-        · <a href="{{ revisao_ia.url_documento }}">Voltar ao documento</a>
+        · <a href="{{ revisao_ia.url_documento }}" id="ia-sair-revisao">Sair da revisão</a>
     </p>
+    {% if revisao_ia.pode_reextrair %}
+    {# Reextração pelo MESMO POST da extração: o serviço aceita extraido/ #}
+    {# revisado e o casamento P7 não duplica ato já salvo. O JS da revisão #}
+    {# confirma antes de enviar; o card do arquivo repete o MESMO texto.   #}
+    <form method="post" action="{{ revisao_ia.url_reextrair }}" id="ia-reextrair-form" class="ia-revisao-reextrair">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-outline-primary btn-sm">Extrair novamente</button>
+    </form>
+    {% endif %}
     {% if revisao_ia.restaurado %}
     <p class="ia-revisao-rascunho">Suas alterações não salvas deste ato foram restauradas.</p>
     {% endif %}
@@ -94,4 +103,5 @@
     .ia-evidencia-detalhe { display: block; margin-top: 2px; font-size: 0.8em; color: #495057; }
     .ia-evidencia-detalhe[hidden] { display: none; }
     .ia-revisao-nao-lancar { display: block; margin: 6px 0 2px; font-size: 0.9em; }
+    .ia-revisao-reextrair { margin-top: 8px; }
 </style>

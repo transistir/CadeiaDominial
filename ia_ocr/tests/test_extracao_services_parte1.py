@@ -33,8 +33,12 @@ V1_3 = 'umbelino-extracao-matricula-v1.3'
 class SolicitarExtracaoTestParte1:
     def test_estados_recusados(self):
         for status, _rotulo in estados.STATUS_CHOICES:
+            # `revisado` entrou com a reextração da revisão ("Extrair
+            # novamente"): aceito, sem transicionar — ver
+            # test_job_em_revisado_pode_reextrair_sem_transicionar.
             if status in {
                 estados.CONCLUIDO, estados.TEXTO_CONFIRMADO, estados.EXTRAIDO,
+                estados.REVISADO,
             }:
                 continue
             with self.subTest(status=status):
@@ -231,6 +235,20 @@ class SolicitarExtracaoTestParte1:
         transicao = self.job.transicoes.get()
         self.assertEqual(transicao.de_status, estados.TEXTO_CONFIRMADO)
         self.assertEqual(transicao.para_status, estados.EXTRAIDO)
+        self.assertReservaLimpa()
+
+    def test_job_em_revisado_pode_reextrair_sem_transicionar(self):
+        """O "Extrair novamente" da revisão: `revisado` aceita a reextração
+        e o job NÃO transiciona (só `concluido`/`texto_confirmado` viram
+        `extraido`) — a revisão segue válida no estado em que está."""
+        OcrJob.objects.filter(pk=self.job.pk).update(status=estados.REVISADO)
+
+        extracao = services.solicitar_extracao(self.job, self.usuario)
+
+        self.job.refresh_from_db()
+        self.assertEqual(self.job.status, estados.REVISADO)
+        self.assertEqual(self.job.extracao_vigente(), extracao)
+        self.assertFalse(self.job.transicoes.exists())
         self.assertReservaLimpa()
 
     def test_requisicao_sem_blocos_usa_dpi_padrao(self):

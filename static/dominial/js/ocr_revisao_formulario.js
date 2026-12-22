@@ -228,30 +228,51 @@
         }
     }
 
-    // --- 4. Saída e "não lançar" com confirmação --------------------------
+    // --- 4. Saída, reextração e "não lançar" com confirmação --------------
     //
-    // Ajustes pós-entrega dos analistas: cancelar a revisão perde os atos
-    // não confirmados (o rascunho da sessão não volta sozinho para a tela do
-    // documento), então o clique no "Cancelar" pergunta antes de sair; e
-    // marcar "Não lançar este ato" no banner confirma o descarte. O confirm
-    // é da JANELA passada ao iniciar — os testes injetam o dele. A
+    // Ajustes pós-entrega dos analistas: sair da revisão perde os atos não
+    // salvos (o rascunho da sessão não volta sozinho para a tela do
+    // documento), então o clique no "Sair da revisão" do banner e no
+    // "Cancelar" do formulário pergunta antes de sair; o "Extrair
+    // novamente" do banner confirma o POST que substitui a extração; e
+    // marcar "Não lançar este ato" confirma o descarte. O confirm é da
+    // JANELA passada ao iniciar — os testes injetam o dele. A
     // neutralização do window.alert na navegação por abas (navegarPara) não
     // muda; o descarte se distingue dela pelo evento REAL de submit
     // (isTrusted), porque a navegação dispara um submit sintético só para
     // os handlers do formulário manual rodarem.
 
     var MENSAGEM_CANCELAR = (
-        'Os atos não confirmados serão perdidos. Deseja sair?'
+        'Os atos não salvos serão perdidos. Deseja sair?'
     );
     var MENSAGEM_NAO_LANCAR = (
         'Este ato não será lançado e deixará de contar como pendência. Confirmar?'
     );
+    // O MESMO texto é repetido inline no card do arquivo (upload_documento_
+    // digital.html), que não carrega este script — e na página do ato
+    // descartado, para a saída.
+    var MENSAGEM_REEXTRAIR = (
+        'Extrair novamente? A extração atual será substituída. '
+        + 'Os atos já salvos não serão duplicados.'
+    );
+
+    var IDS_DE_SAIDA = ['ia-sair-revisao', 'ia-cancelar'];
 
     function ligarCancelamento(doc, janela) {
-        var link = doc.getElementById('ia-cancelar');
-        if (!link) return;
-        link.addEventListener('click', function (evento) {
-            if (!janela.confirm(MENSAGEM_CANCELAR)) evento.preventDefault();
+        for (var i = 0; i < IDS_DE_SAIDA.length; i++) {
+            var link = doc.getElementById(IDS_DE_SAIDA[i]);
+            if (!link) continue;
+            link.addEventListener('click', function (evento) {
+                if (!janela.confirm(MENSAGEM_CANCELAR)) evento.preventDefault();
+            });
+        }
+    }
+
+    function ligarReextrair(doc, janela) {
+        var form = doc.getElementById('ia-reextrair-form');
+        if (!form) return;
+        form.addEventListener('submit', function (evento) {
+            if (!janela.confirm(MENSAGEM_REEXTRAIR)) evento.preventDefault();
         });
     }
 
@@ -295,6 +316,7 @@
         anexarEvidencias(doc, form, lerEvidencias(doc), urlTexto, urlPdf);
         ligarAbas(doc, janela, form);
         ligarCancelamento(doc, janela);
+        ligarReextrair(doc, janela);
         ligarNaoLancar(doc, janela, form);
     }
 
@@ -307,6 +329,7 @@
         anexarEvidencias: anexarEvidencias,
         navegarPara: navegarPara,
         ligarCancelamento: ligarCancelamento,
+        ligarReextrair: ligarReextrair,
         ligarNaoLancar: ligarNaoLancar,
     };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
