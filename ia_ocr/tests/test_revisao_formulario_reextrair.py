@@ -24,8 +24,9 @@ from .test_revisao_formulario_view_base import (
 )
 
 MENSAGEM_REEXTRAIR = (
-    'Extrair novamente? A extração atual será substituída. '
-    'Os atos já salvos não serão duplicados.'
+    'Extrair novamente? A extração atual será substituída: '
+    'alterações não salvas e atos marcados como "não lançar" '
+    'serão perdidos. Os atos já salvos não serão duplicados.'
 )
 MENSAGEM_SAIR = 'Os atos não salvos serão perdidos. Deseja sair?'
 

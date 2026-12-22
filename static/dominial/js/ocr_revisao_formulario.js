@@ -252,8 +252,9 @@
     // digital.html), que não carrega este script — e na página do ato
     // descartado, para a saída.
     var MENSAGEM_REEXTRAIR = (
-        'Extrair novamente? A extração atual será substituída. '
-        + 'Os atos já salvos não serão duplicados.'
+        'Extrair novamente? A extração atual será substituída: '
+        + 'alterações não salvas e atos marcados como "não lançar" '
+        + 'serão perdidos. Os atos já salvos não serão duplicados.'
     );
 
     var IDS_DE_SAIDA = ['ia-sair-revisao', 'ia-cancelar'];
@@ -272,7 +273,19 @@
         var form = doc.getElementById('ia-reextrair-form');
         if (!form) return;
         form.addEventListener('submit', function (evento) {
-            if (!janela.confirm(MENSAGEM_REEXTRAIR)) evento.preventDefault();
+            var botao = form.querySelector('button[type="submit"]');
+            // Já em voo: sem novo confirm E sem reenviar — o envio que
+            // escapar é cancelado.
+            if (botao && botao.disabled) { evento.preventDefault(); return; }
+            if (!janela.confirm(MENSAGEM_REEXTRAIR)) {
+                evento.preventDefault();
+                return;
+            }
+            // Um clique só: com o botão desabilitado o duplo clique não
+            // submete de novo enquanto o POST de reextração está a caminho.
+            if (!botao) return;
+            botao.disabled = true;
+            botao.textContent = 'Extraindo…';
         });
     }
 

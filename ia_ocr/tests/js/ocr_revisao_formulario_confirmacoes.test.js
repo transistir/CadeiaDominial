@@ -13,7 +13,10 @@ const api = require(path.join(
 
 class Falso {
     constructor(atributos = {}) {
-        Object.assign(this, { value: '', id: '', textContent: '', hidden: false, className: '' }, atributos);
+        Object.assign(this, {
+            value: '', id: '', textContent: '', hidden: false, className: '',
+            disabled: false,
+        }, atributos);
         this.filhos = []; this.parentNode = null;
         this.consultas = {}; this.attrs = {}; this.ouvintes = {};
         const eu = this; this.classes = new Set();
@@ -73,13 +76,38 @@ caso('"Extrair novamente" pergunta antes de enviar o POST', () => {
     form.disparar('submit', { preventDefault: () => impedidos.push(true) });
     assert.deepEqual(impedidos, []);
     assert.deepEqual(perguntas, [
-        'Extrair novamente? A extração atual será substituída. '
-        + 'Os atos já salvos não serão duplicados.',
+        'Extrair novamente? A extração atual será substituída: '
+        + 'alterações não salvas e atos marcados como "não lançar" '
+        + 'serão perdidos. Os atos já salvos não serão duplicados.',
     ]);
 });
 
-caso('recusar o confirm do "Extrair novamente" fica na página', () => {
+caso('confirmar o "Extrair novamente" desabilita o botão e um segundo envio não pergunta de novo', () => {
     const form = new Falso();
+    const botao = new Falso({ textContent: 'Extrair novamente' });
+    form.consultas = { 'button[type="submit"]': [botao] };
+    const doc = { getElementById: (id) => (id === 'ia-reextrair-form' ? form : null) };
+    let perguntas = 0;
+    const janela = { confirm: () => { perguntas += 1; return true; } };
+
+    api.ligarReextrair(doc, janela);
+
+    form.disparar('submit', {});
+    assert.equal(botao.disabled, true);
+    assert.equal(botao.textContent, 'Extraindo…');
+
+    // Botão desabilitado não gera novo submit no browser; um evento que
+    // escapar é cancelado: sem reabrir o confirm, sem reenviar o POST.
+    const impedidos = [];
+    form.disparar('submit', { preventDefault: () => impedidos.push(true) });
+    assert.deepEqual(impedidos, [true]);
+    assert.equal(perguntas, 1);
+});
+
+caso('recusar o confirm do "Extrair novamente" fica na página com o botão habilitado', () => {
+    const form = new Falso();
+    const botao = new Falso({ textContent: 'Extrair novamente' });
+    form.consultas = { 'button[type="submit"]': [botao] };
     const doc = { getElementById: (id) => (id === 'ia-reextrair-form' ? form : null) };
     const janela = { confirm: () => false };
 
@@ -88,6 +116,8 @@ caso('recusar o confirm do "Extrair novamente" fica na página', () => {
     const impedidos = [];
     form.disparar('submit', { preventDefault: () => impedidos.push(true) });
     assert.deepEqual(impedidos, [true]);
+    assert.equal(botao.disabled, false);
+    assert.equal(botao.textContent, 'Extrair novamente');
 });
 
 caso('sem o form de reextração, o guardião não se liga', () => {
