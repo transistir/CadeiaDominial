@@ -120,6 +120,64 @@ def _atos_nao_extraidos_do_documento(envelope):
     return resultado
 
 
+# Campos de texto de cada origem da fase 3.5 (``origens_por_ato``); ``data``
+# vai junto porque é o que o documento leu, mesmo sem campo no formulário.
+CAMPOS_DA_ORIGEM = ('numero', 'tipo', 'livro', 'folha', 'data', 'cartorio')
+
+
+def _origem_do_documento(origem):
+    """Dict da origem com os campos de texto (strip; vazio sai) e a página.
+
+    Valor não-string num campo de texto é descartado, não convertido — o
+    serviço lê texto; inventar apresentação aqui não é papel do app. Origem
+    sem NENHUM campo de texto (só ``evidencia_pagina``) não volta: é metadado
+    da leitura, não dado para a tela virar linha vazia.
+    """
+    if not isinstance(origem, dict):
+        return None
+    resultado = {}
+    for campo in CAMPOS_DA_ORIGEM:
+        valor = origem.get(campo)
+        if isinstance(valor, str) and valor.strip():
+            resultado[campo] = valor.strip()
+    if not resultado:
+        return None
+    pagina = origem.get('evidencia_pagina')
+    if type(pagina) is int:
+        resultado['evidencia_pagina'] = pagina
+    return resultado
+
+
+def _origens_por_ato_do_documento(envelope):
+    """Lista sanitizada de ``origens_por_ato`` (fase 3.5): por ato, TODAS as
+    origens lidas do documento.
+
+    ``ordem_ato`` int (1-based, o ``ordem`` do ato no A3) e ``origens`` lista
+    de dicts; item inválido vira ``None`` na MESMA posição — a 1ª é a que o
+    A3 modela, e compactar a lista deslocava as seguintes (a tela trocava
+    qual origem era extra). A entrada sem NENHUMA origem válida sai — o que
+    sobra é o que a tela pode mostrar. O ``origem`` único do A3 segue intacto.
+    """
+    entradas = envelope.get('origens_por_ato')
+    if not isinstance(entradas, list):
+        return []
+    resultado = []
+    for entrada in entradas:
+        if not isinstance(entrada, dict):
+            continue
+        ordem = entrada.get('ordem_ato')
+        if type(ordem) is not int:
+            continue
+        origens_brutas = entrada.get('origens')
+        if not isinstance(origens_brutas, list):
+            continue
+        origens = [_origem_do_documento(origem) for origem in origens_brutas]
+        if not any(origem is not None for origem in origens):
+            continue
+        resultado.append({'ordem_ato': ordem, 'origens': origens})
+    return resultado
+
+
 def solicitar_extracao(
     job, usuario, extracao_id=None, somente_se_inexistente=False,
 ) -> ExtracaoSugerida:
@@ -243,6 +301,9 @@ def solicitar_extracao(
             atos_nao_extraidos = _atos_nao_extraidos_do_documento(envelope)
             if atos_nao_extraidos:
                 meta_payload['atos_nao_extraidos'] = atos_nao_extraidos
+            origens_por_ato = _origens_por_ato_do_documento(envelope)
+            if origens_por_ato:
+                meta_payload['origens_por_ato'] = origens_por_ato
             extracao = ExtracaoSugerida.objects.create(
                 ocr_job=travado,
                 payload_servico=payload_servico,

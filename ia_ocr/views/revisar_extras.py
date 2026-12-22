@@ -188,6 +188,66 @@ def _destino_da_navegacao(bruto, atos):
     return pedido if any(ato['indice'] == pedido for ato in atos) else None
 
 
+def _ordem_do_ato_no_a3(extracao, indice):
+    """O ``ordem`` (1-based) do ato no A3 — a chave de ``origens_por_ato``.
+
+    Mesma leitura de ``atos_da_revisao._ordem_dos_atos``: sem ``ordem`` no
+    ato, vale a posição (índice + 1).
+    """
+    payload = extracao.payload_servico or extracao.payload or {}
+    atos = payload.get('acts') if isinstance(payload, dict) else None
+    ato = atos[indice] if isinstance(atos, list) and indice < len(atos) else {}
+    ordem = ato.get('ordem') if isinstance(ato, dict) else None
+    return ordem if type(ordem) is int else indice + 1
+
+
+def origens_adicionais_do_ato(extracao, ato):
+    """As origens lidas do documento para ESTE ato, da 2ª em diante.
+
+    O ``origens_por_ato`` da fase 3.5 traz TODAS as origens do ato; o A3 só
+    modela a PRIMEIRA (linha 0 do formulário, pelo prefill), então aqui segue
+    só o que ele não modela — e só para o ato de início de matrícula, casado
+    pelo ``ordem_ato`` do envelope com o ``ordem`` do ato no A3. Os itens já
+    chegam sanitizados na persistência, com ``None`` guardando a posição dos
+    inválidos (a 1ª é a que o A3 modela — os placeholders são ignorados, sem
+    deslocar as seguintes); fora do formato esperado (ou sem segunda origem),
+    nada é entregue. Nunca cria CampoSugerido nem pendência: o JSON vai ao
+    template para o JS montar as linhas do formulário manual.
+    """
+    if not ato.get('eh_inicio'):
+        return []
+    meta = (extracao.payload or {}).get('meta')
+    entradas = meta.get('origens_por_ato') if isinstance(meta, dict) else None
+    if not isinstance(entradas, list):
+        return []
+    ordem = _ordem_do_ato_no_a3(extracao, ato['indice'])
+    entrada = next((
+        item for item in entradas
+        if isinstance(item, dict) and item.get('ordem_ato') == ordem
+    ), None)
+    origens = entrada.get('origens') if isinstance(entrada, dict) else None
+    if not isinstance(origens, list) or len(origens) < 2:
+        return []
+    return [origem for origem in origens[1:] if isinstance(origem, dict)]
+
+
+def origens_adicionais_do_contexto(extracao, ato, rascunho):
+    """``origens_adicionais`` + a flag do aviso para o contexto ``revisao_ia``.
+
+    O aviso ("origens adicionais lidas do documento") existe quando a
+    EXTRAÇÃO traz mais de uma origem para este ato de início de matrícula —
+    não quando um rascunho tem origens à mão num documento 3.4 (sem
+    ``origens_por_ato``), que nada foi lido. Com rascunho as linhas do POST
+    já estão na tela: as extras não voltam ao JSON/JS (duplicariam linha) e
+    o aviso fica só pela flag.
+    """
+    extras = origens_adicionais_do_ato(extracao, ato)
+    return {
+        'origens_adicionais': [] if rascunho is not None else extras,
+        'avisar_origens_adicionais': bool(extras),
+    }
+
+
 def _dados_do_formulario(post):
     """Formato histórico da tela de duplicata, preenchido pelo POST original."""
     simples = (

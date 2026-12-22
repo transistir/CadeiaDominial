@@ -166,6 +166,11 @@
         </div>
 
         <!-- Campo de área e origem -->
+        {% if revisao_ia.origens_adicionais or revisao_ia.avisar_origens_adicionais %}
+        <div class="alert alert-warning ia-origens-adicionais" role="status">
+            origens adicionais lidas do documento: confira
+        </div>
+        {% endif %}
         {% include "dominial/components/_area_origem_form.html" with area_obrigatorio=False origem_obrigatorio=True container_id="origens-container" %}
 
         {% include "dominial/components/_observacoes_form.html" with observacoes_obrigatorio=False placeholder="Observações adicionais sobre o lançamento" permite_registrar_analise=True %}
@@ -191,12 +196,7 @@
 <script src="{% static 'dominial/js/lancamento_form.js' %}"></script>
 <script src="{% static 'dominial/js/origem_simples.js' %}"></script>
 <script src="{% static 'dominial/js/forma_sugestoes.js' %}"></script>
-{% if revisao_ia %}
-{# I-14 (#341): evidência por campo, navegação entre atos e número de origem #}
-{# com ponto — JS próprio, carregado DEPOIS dos do formulário manual.        #}
-{{ evidencias|json_script:"ia-evidencias" }}
-<script src="{% static 'dominial/js/ocr_revisao_formulario.js' %}"></script>
-{% endif %}
+{% include "ia_ocr/_revisao_extra_js.html" %}
 <script>
     // Variáveis para detecção de tipo de documento
     window.isTranscricao = {% if documento.tipo.tipo == 'transcricao' %}true{% else %}false{% endif %};

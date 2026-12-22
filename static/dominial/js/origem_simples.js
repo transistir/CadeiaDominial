@@ -132,7 +132,7 @@ function configurarOrigem(index) {
         // Habilitar/desabilitar campo numérico
         numeroInput.disabled = !this.value;
         if (this.value) {
-            numeroInput.focus();
+            if (!window.suprimirFocoOrigem) numeroInput.focus();  // IA (fase 3.5): sem roubar o foco/rolagem
         } else {
             // Limpar número se tipo for desmarcado
             numeroInput.value = '';
@@ -526,9 +526,9 @@ function adicionarOrigemSimples() {
         // (issue #162 rodada 3).
         renumerarCheckboxesFimCadeia();
 
-        // Focar no select da nova origem
+        // Focar no select da nova origem (IA programática não rouba o foco)
         const tipoSelect = document.getElementById(`tipo_origem_${proximoIndex}`);
-        if (tipoSelect) {
+        if (tipoSelect && !window.suprimirFocoOrigem) {
             tipoSelect.focus();
         }
         
