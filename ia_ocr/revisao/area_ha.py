@@ -218,13 +218,20 @@ def _hectares_do_composto_ha_m2(texto, composto, codigo, normalizado):
 
     Os dois números usam a leitura do composto (ponto de milhar:
     ``1.069 ha e 5.000 m²`` → 1069,5 ha). ``m²`` no enum do A3 diverge do
-    ``ha`` do texto e recusa, como no composto ha/a/ca.
+    ``ha`` do texto e recusa, como no composto ha/a/ca. Limites também
+    espelham o ha/a/ca: ``N`` tem de ser inteiro e ``0 <= M < 10.000`` —
+    "12,5 ha, 125.000 m²" (mesma área repetida em outra unidade) dobraria
+    a soma e "12,5 ha e 5.000 m²" somaria partes que se sobrepõem.
     """
     if codigo not in (None, 'ha'):
         return None
     hectares = _numero_composto(composto.group('hectares'))
     metros = _numero_composto(composto.group('metros'))
     if hectares is None or metros is None:
+        return None
+    if hectares != hectares.to_integral_value() or not (
+        0 <= metros < _M2_POR_HA
+    ):
         return None
     if _sobra_unidade(texto, composto) or _tem_menos(texto, composto.end()):
         return None

@@ -59,12 +59,26 @@ class ConverterParaHectaresTest(SimpleTestCase):
             ('12 ha e 5.000 m2', Decimal('12.5000')),
             ('12 ha e 500 m²', Decimal('12.0500')),
             ('1.069 ha e 5.000 m²', Decimal('1069.5000')),
-            ('0,5 ha e 10.000 m²', Decimal('1.5000')),
         ):
             with self.subTest(texto=texto):
                 self.assertEqual(
                     converter_para_hectares(texto, None), esperado,
                 )
+
+    def test_composto_ha_m2_recusa_repeticao_e_fracionario(self):
+        # Mesma área repetida em outra unidade ("12,5 ha, 125.000 m²")
+        # dobraria a soma; hectares do composto tem de ser inteiro e os
+        # m² valem de 0 a 9.999 (espelha os limites do composto ha/a/ca).
+        for texto in (
+            '12,5 ha, 125.000 m²',
+            '12,50 ha 125.000,00 m²',
+            '0,25 ha, 2.500 m²',
+            '1 ha, 10.000 m²',
+            '0,5 ha e 10.000 m²',
+            '12,5 ha e 5.000 m²',
+        ):
+            with self.subTest(texto=texto):
+                self.assertIsNone(converter_para_hectares(texto, None))
 
     def test_composto_ha_m2_aceita_somente_enum_ha(self):
         self.assertEqual(
