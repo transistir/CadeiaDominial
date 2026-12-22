@@ -169,6 +169,18 @@ class HectaresConfirmadosTest(SimpleTestCase):
         # diff 0,000099 → quantizado diverge → recusa
         self.assertIsNone(hectares_confirmados('12,345699 ha', '12.3456'))
 
+    def test_composto_ha_m2_confirma_o_canonico(self):
+        # O canônico com ≤ 4 casas volta sem casas inventadas (#373);
+        # com mais de 4, quantiza.
+        self.assertEqual(
+            hectares_confirmados('12 ha e 5.000 m²', '12.5'), '12.5',
+        )
+        self.assertEqual(
+            hectares_confirmados('12 ha e 5.000 m²', '12.500000'),
+            '12.5000',
+        )
+        self.assertIsNone(hectares_confirmados('12 ha e 5.000 m²', '12.6'))
+
 
 class PrefillBordasTest(PrefillBase):
     """O prefill consome exatamente o que o parser decidiu."""
