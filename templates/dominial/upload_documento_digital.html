@@ -88,6 +88,17 @@
                     <button type="button" class="btn btn-outline-secondary btn-sm" data-ocr-atualizar hidden>Atualizar status</button>
                     {# Motivo do revisar desabilitado, percebível por teclado/leitores de tela (#260-D). #}
                     <small class="text-muted" id="ocr-revisar-motivo-{{ arquivo.pk }}" data-ocr-revisar-motivo{% if not job or job.status not in status_com_texto or job.status in status_revisaveis %} hidden{% endif %}>Texto já confirmado: a revisão só fica disponível até a extração dos campos.</small>
+                    {# Reextração pelo MESMO POST da extração quando a revisão existe (extraido/revisado — estados.py): o serviço não duplica ato já salvo (P7). A confirmação é inline porque esta página não carrega o JS da revisão; o texto é o MESMO do banner (MENSAGEM_REEXTRAIR lá). O polling do card só roda em pendente/em_execucao, então o form estático não conflita. #}
+                    {% if job %}
+                    {% if job.status == 'extraido' or job.status == 'revisado' %}
+                    <form method="post" class="ia-card-reextrair"
+                          action="{% url 'extrair_campos_ocr' tis_id=tis.id imovel_id=imovel.id documento_id=documento.id job_id=job.job_id %}"
+                          onsubmit="return confirm('Extrair novamente? A extração atual será substituída. Os atos já salvos não serão duplicados.');">
+                        {% csrf_token %}
+                        <button type="submit" class="btn btn-outline-primary btn-sm">Extrair novamente</button>
+                    </form>
+                    {% endif %}
+                    {% endif %}
                 </div>
             </div>
             {% endwith %}

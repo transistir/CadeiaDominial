@@ -47,7 +47,8 @@ from .jobs import _contexto_job, _kwargs_job
 from .resposta import _url_ato, _url_entrada, _url_pdf, _url_tela
 from .revisar_descarte import descartar, mostrar_ato_descartado, reabrir
 from .revisar_extras import (
-    _destino_da_navegacao, _fora_da_revisao, _url_documento, mostrar_duplicata,
+    _destino_da_navegacao, _fora_da_revisao, _url_documento,
+    mostrar_duplicata, reextrair_do_banner,
 )
 from .revisar_sem_atos import destino_sem_atos
 
@@ -379,9 +380,8 @@ def _mostrar_ato(request, tis, imovel, documento, job, extracao, kwargs_job,
                     atos, key=lambda a: (a['eh_inicio'], -a['posicao']),
                 )
             ],
-            **revisao_ato.grupos_do_banner(
-                prefill, extracao, indice, rascunho,
-            ),
+            **revisao_ato.grupos_do_banner(prefill, extracao, indice, rascunho),
+            **reextrair_do_banner(job, kwargs_job),
             'descartar_area': bool(
                 rascunho is not None
                 and rascunho.get('descartar_area') == '1'

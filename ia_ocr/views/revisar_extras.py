@@ -152,6 +152,23 @@ def _url_documento(tis, imovel, documento):
     })
 
 
+def reextrair_do_banner(job, kwargs_job):
+    """Dados do POST "Extrair novamente" do banner da revisão.
+
+    O botão reaproveita a rota ``extrair_campos_ocr`` (POST, com confirmação
+    no JS) e vale só nos estados em que a revisão existe E o serviço aceita
+    a reextração — nos demais o banner nem renderiza (a entrada da revisão
+    redireciona), mas a guarda fica aqui também. Sem URL quando não pode.
+    """
+    pode = job.status in estados.STATUS_REEXTRAIR
+    return {
+        'pode_reextrair': pode,
+        'url_reextrair': (
+            reverse('extrair_campos_ocr', kwargs=kwargs_job) if pode else ''
+        ),
+    }
+
+
 def _fora_da_revisao(request, tis, imovel, documento, job, kwargs_job):
     """Redirect de quem chega em job que não está em revisão; ``None`` se está."""
     if job.status in (estados.EXTRAIDO, estados.REVISADO):

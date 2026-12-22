@@ -32,7 +32,9 @@
         {% if url_proximo %}
             <a href="{{ url_proximo }}" class="btn btn-secondary">Revisar o próximo ato pendente</a>
         {% endif %}
-        <a href="{{ url_documento }}" class="btn btn-secondary">Voltar ao documento</a>
+        {# Mesma saída do banner ("Sair da revisão") e a MESMA pergunta: esta página não carrega o JS da revisão, então o confirm é inline com o texto exato da constante MENSAGEM_CANCELAR dele. #}
+        <a href="{{ url_documento }}" class="btn btn-secondary"
+           onclick="return confirm('Os atos não salvos serão perdidos. Deseja sair?');">Sair da revisão</a>
     </div>
 </div>
 {% endblock %}

@@ -52,6 +52,10 @@ STATUS_COM_TEXTO = [CONCLUIDO, TEXTO_CONFIRMADO, EXTRAIDO, REVISADO, IMPORTADO]
 # confirmação, issue #261) e em que o card libera "Revisar texto". Depois de
 # texto_confirmado o texto vira somente leitura.
 STATUS_REVISAVEIS = [CONCLUIDO]
+# Estados em que a extração pode ser refeita pelo botão "Extrair novamente"
+# (banner da revisão e card do arquivo): a revisão existe e o serviço aceita
+# reextração — a partir de `revisado` ele não transiciona de volta.
+STATUS_REEXTRAIR = [EXTRAIDO, REVISADO]
 
 
 class TransicaoInvalida(ValidationError):
