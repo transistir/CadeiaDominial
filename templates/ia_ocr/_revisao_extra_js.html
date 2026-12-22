@@ -1,0 +1,15 @@
+{% load static %}
+{% if revisao_ia %}
+{# I-14 (#341): evidência por campo, navegação entre atos e número de origem #}
+{# com ponto — JS próprio, carregado DEPOIS dos do formulário manual.        #}
+{{ evidencias|json_script:"ia-evidencias" }}
+<script src="{% static 'dominial/js/ocr_revisao_formulario.js' %}"></script>
+{% if revisao_ia.origens_adicionais %}
+{# Fase 3.5: origens além da PRIMEIRA (que o A3 já põe na linha 0). O JSON  #}
+{# alimenta o JS que cria as linhas pelo mecanismo do formulário manual e   #}
+{# o aviso acima delas manda conferir. Com rascunho (POST recusado ou da    #}
+{# sessão) a view não as manda: as linhas do POST já estão na tela.         #}
+{{ revisao_ia.origens_adicionais|json_script:"ia-origens-adicionais" }}
+<script src="{% static 'dominial/js/ia_origens_adicionais.js' %}"></script>
+{% endif %}
+{% endif %}
