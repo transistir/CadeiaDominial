@@ -13,6 +13,10 @@ quando a expressão inteira é inequívoca:
 - composto ``"<N> hectares, <A> ares e <C> centiares"`` (``ha``/``a``/``ca``)
   → ``N + A/100 + C/10000``; ``A`` e ``C`` só valem de 0 a 99 e, no
   composto, o ponto de ``N`` é milhar (``1.069 hectares`` → 1069);
+- composto ``"<N> ha e <M> m²"`` (regra do dono, extração real T3046) →
+  ``N + M/10000`` (``12 ha e 5.000 m²`` → 12,5000 ha); os dois números
+  seguem a regra do composto (ponto de milhar, vírgula decimal) e o enum
+  do A3 só pode ser ``ha`` ou vazio;
 - ``alqueires`` (falta o fator aprovado), unidade ausente, zero, negativo,
   número fora do par ou dois pares → ``None``.
 
@@ -44,6 +48,7 @@ from decimal import ROUND_HALF_UP, Decimal, localcontext
 from .area_ha_padroes import (
     _ALQUEIRE,
     _COMPOSTO,
+    _COMPOSTO_HA_M2,
     _DIGITO,
     _MENOS,
     _PAR,
@@ -172,6 +177,11 @@ def _converter(raw, unidade, normalizado):
             return _hectares_do_composto(
                 texto, composto, codigo, normalizado,
             )
+        composto_m2 = _COMPOSTO_HA_M2.search(texto)
+        if composto_m2 is not None:
+            return _hectares_do_composto_ha_m2(
+                texto, composto_m2, codigo, normalizado,
+            )
         pares = list(_PAR.finditer(texto))
         if len(pares) != 1:
             # Nenhum par ou mais de um (duas unidades diferentes): ambíguo.
@@ -198,6 +208,27 @@ def _hectares_do_composto(texto, composto, codigo, normalizado):
         + ares / _ARES_POR_HA
         + centiares / _CENTIARES_POR_HA
     )
+    if not _bate_com_normalizado(normalizado, valor, 'ha'):
+        return None
+    return valor
+
+
+def _hectares_do_composto_ha_m2(texto, composto, codigo, normalizado):
+    """``N ha e M m²`` → ``N + M/10000`` (regra do dono, T3046).
+
+    Os dois números usam a leitura do composto (ponto de milhar:
+    ``1.069 ha e 5.000 m²`` → 1069,5 ha). ``m²`` no enum do A3 diverge do
+    ``ha`` do texto e recusa, como no composto ha/a/ca.
+    """
+    if codigo not in (None, 'ha'):
+        return None
+    hectares = _numero_composto(composto.group('hectares'))
+    metros = _numero_composto(composto.group('metros'))
+    if hectares is None or metros is None:
+        return None
+    if _sobra_unidade(texto, composto) or _tem_menos(texto, composto.end()):
+        return None
+    valor = hectares + metros / _M2_POR_HA
     if not _bate_com_normalizado(normalizado, valor, 'ha'):
         return None
     return valor

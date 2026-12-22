@@ -48,6 +48,53 @@ class ConverterParaHectaresTest(SimpleTestCase):
             Decimal('0.6000'),
         )
 
+    def test_composto_hectare_e_metro_quadrado(self):
+        # Regra do dono (extração real T3046): "12 ha e 5.000 m²" é
+        # hectares + m²/10.000; no composto o ponto de 3 dígitos é milhar.
+        for texto, esperado in (
+            ('12 ha e 5.000 m²', Decimal('12.5000')),
+            ('12 hectares e 5.000 m²', Decimal('12.5000')),
+            ('12 ha, 5.000 m²', Decimal('12.5000')),
+            ('12 ha 5.000 m²', Decimal('12.5000')),
+            ('12 ha e 5.000 m2', Decimal('12.5000')),
+            ('12 ha e 500 m²', Decimal('12.0500')),
+            ('1.069 ha e 5.000 m²', Decimal('1069.5000')),
+            ('0,5 ha e 10.000 m²', Decimal('1.5000')),
+        ):
+            with self.subTest(texto=texto):
+                self.assertEqual(
+                    converter_para_hectares(texto, None), esperado,
+                )
+
+    def test_composto_ha_m2_aceita_somente_enum_ha(self):
+        self.assertEqual(
+            converter_para_hectares('12 ha e 5.000 m²', 'ha'),
+            Decimal('12.5000'),
+        )
+        for unidade in ('m2', 'm²', 'alqueires'):
+            with self.subTest(unidade=unidade):
+                self.assertIsNone(
+                    converter_para_hectares('12 ha e 5.000 m²', unidade),
+                )
+
+    def test_composto_ha_m2_recusa_sobra_negativo_e_zero(self):
+        for texto in (
+            '12 ha e 5.000', '12 ha e 5.000 m', '12 ha e 5.000 m²/ha',
+            '12 ha e nove m²', '-12 ha e 5.000 m²', '0 ha e 0 m²',
+            '12 ha e 5.000 m² e 3 m²', '12 ha e 5.000 alqueires',
+        ):
+            with self.subTest(texto=texto):
+                self.assertIsNone(converter_para_hectares(texto, None))
+
+    def test_composto_ha_m2_confronta_normalizado(self):
+        self.assertEqual(
+            converter_para_hectares('12 ha e 5.000 m²', None, '12.5'),
+            Decimal('12.5000'),
+        )
+        self.assertIsNone(
+            converter_para_hectares('12 ha e 5.000 m²', None, '12.6'),
+        )
+
     def test_sem_unidade_e_sem_composto_nao_converte(self):
         self.assertIsNone(converter_para_hectares('1.234,5678', None))
 
@@ -105,6 +152,52 @@ class AreaHaPrefillTest(PrefillBase):
             aviso['motivo'] == 'unidade_area'
             for aviso in resultado['pendencias']
         ))
+
+    def test_area_composta_ha_m2_preenche_sem_pendencia(self):
+        extracao = self._aberta(self._com_area(
+            None, 'área 12,50 ha', '', raw='12 ha e 5.000 m²',
+        ))
+
+        resultado = prefill_do_ato(extracao, 0, self.documento)
+        campo = extracao.campos.get(chave='/acts/0/area')
+
+        self.assertEqual(resultado['form_data']['area'], '12.5000')
+        self.assertFalse(any(
+            aviso['motivo'] == 'unidade_area'
+            for aviso in resultado['pendencias']
+        ))
+        self.assertNotIn('unidade_area', campo.motivos_revisao)
+        self.assertEqual(campo.normalized, '12.5000')
+
+    def test_area_composta_ha_m2_com_enum_ha_confirma_o_canonico(self):
+        # Caminho do hectares_confirmados: o canônico com ≤ 4 casas volta
+        # sem casas inventadas; o valor é o mesmo (4 casas entram na
+        # persistência, decimal(12,4)).
+        extracao = self._aberta(self._com_area(
+            '12.5', 'área 12,50 ha', 'ha', raw='12 ha e 5.000 m²',
+        ))
+
+        resultado = prefill_do_ato(extracao, 0, self.documento)
+        campo = extracao.campos.get(chave='/acts/0/area')
+
+        self.assertEqual(resultado['form_data']['area'], '12.5')
+        self.assertNotIn('unidade_area', campo.motivos_revisao)
+        self.assertEqual(campo.normalized, '12.5')
+
+    def test_area_composta_ha_m2_canonico_divergente_mantem_pendencia(self):
+        extracao = self._aberta(self._com_area(
+            '12.6', 'área 12,50 ha', 'ha', raw='12 ha e 5.000 m²',
+        ))
+
+        resultado = prefill_do_ato(extracao, 0, self.documento)
+        campo = extracao.campos.get(chave='/acts/0/area')
+
+        self.assertNotIn('area', resultado['form_data'])
+        self.assertTrue(any(
+            aviso['motivo'] == 'unidade_area'
+            for aviso in resultado['pendencias']
+        ))
+        self.assertIn('unidade_area', campo.motivos_revisao)
 
 
 class FormatarAreaHaTest(SimpleTestCase):

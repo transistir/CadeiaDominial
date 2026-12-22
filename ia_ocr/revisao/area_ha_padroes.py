@@ -11,7 +11,9 @@ coladas ao número. ``has``/``há`` são hectares. O composto só consome
 ``ares``/``a`` (o singular ``are`` fica como sobra ambígua). Na sobra do
 par/composto, ``a``/``a.`` é ares mesmo separado do número; só a
 preposição imediatamente antes do número ("equivalente a 12,50 ha") é
-descartada.
+descartada. O composto hectares + m² ("12 ha e 5.000 m²", regra do dono
+para a extração real T3046) é um padrão próprio: ``m²`` nunca é ares nem
+centiares, então os dois compostos não se confundem.
 """
 
 import re
@@ -40,6 +42,16 @@ _COMPOSTO = re.compile(
     rf'{_FIM_DA_UNIDADE}(?:{_SEPARADOR}'
     rf'{_BORDA_NUMERO}(?P<centiares>{_NUMERO})\s*{_UNIDADE_CENTIARES}'
     rf'{_FIM_DA_UNIDADE})?',
+    re.IGNORECASE,
+)
+# Composto hectares + m² ("12 ha e 5.000 m²"): mesmo esqueleto do composto
+# ha/a/ca, com ``m²`` (ou ``m2``) na segunda casa. O separador é o mesmo
+# (``"ha, 5.000 m²"``, ``"ha e 5.000 m²"``, ``"ha 5.000 m²"``).
+_COMPOSTO_HA_M2 = re.compile(
+    rf'{_BORDA_NUMERO}(?P<hectares>{_NUMERO})\s*{_UNIDADE_HA}'
+    rf'{_FIM_DA_UNIDADE}{_SEPARADOR}'
+    rf'{_BORDA_NUMERO}(?P<metros>{_NUMERO})\s*{_UNIDADE_M2}'
+    rf'{_FIM_DA_UNIDADE}',
     re.IGNORECASE,
 )
 _PAR = re.compile(
