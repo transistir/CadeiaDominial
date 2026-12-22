@@ -16,7 +16,11 @@ from .factories import criar_job_concluido
 from .test_ui_card_ocr_base import CardOcrUploadBase, _atributos, _elementos
 from .test_revisao_formulario_reextrair import MENSAGEM_REEXTRAIR
 
-ONSUBMIT = f"return confirm('{MENSAGEM_REEXTRAIR}');"
+ONSUBMIT = (
+    f"if (!confirm('{MENSAGEM_REEXTRAIR}')) return false; "
+    "var b = this.querySelector('button'); "
+    "if (b) { b.disabled = true; b.textContent = 'Extraindo…'; }"
+)
 
 
 class ReextrairNoCardUploadTest(CardOcrUploadBase):
@@ -62,6 +66,21 @@ class ReextrairNoCardUploadTest(CardOcrUploadBase):
 
     def test_card_mostra_reextrair_em_revisado(self):
         self._reextrair_em(estados.REVISADO)
+
+    def test_onsubmit_desabilita_o_botao_somente_depois_do_confirm(self):
+        # Cancelar sai com `return false` ANTES de qualquer desabilitar; o
+        # botão só fica "Extraindo…" no caminho aceito (duplo clique não
+        # reenvia o POST de reextração).
+        self._status(estados.EXTRAIDO)
+        conteudo = self.pagina().content.decode()
+
+        forms = self._forms_reextrair(conteudo)
+
+        self.assertEqual(len(forms), 1)
+        onsubmit = _atributos(forms[0]).get('onsubmit', '')
+        self.assertLess(onsubmit.index('!confirm('), onsubmit.index('return false;'))
+        self.assertLess(onsubmit.index('return false;'), onsubmit.index('disabled = true'))
+        self.assertLess(onsubmit.index('disabled = true'), onsubmit.index('textContent'))
 
     def test_card_sem_reextrair_fora_de_extraido_e_revisado(self):
         casos = (estados.CONCLUIDO, estados.FALHOU, estados.IMPORTADO)
