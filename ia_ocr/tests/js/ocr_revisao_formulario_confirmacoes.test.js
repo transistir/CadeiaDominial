@@ -97,8 +97,10 @@ caso('confirmar o "Extrair novamente" desabilita o botão e um segundo envio nã
     assert.equal(botao.textContent, 'Extraindo…');
 
     // Botão desabilitado não gera novo submit no browser; um evento que
-    // escapar não pode reabrir o confirm nem reenviar o POST.
-    form.disparar('submit', {});
+    // escapar é cancelado: sem reabrir o confirm, sem reenviar o POST.
+    const impedidos = [];
+    form.disparar('submit', { preventDefault: () => impedidos.push(true) });
+    assert.deepEqual(impedidos, [true]);
     assert.equal(perguntas, 1);
 });
 

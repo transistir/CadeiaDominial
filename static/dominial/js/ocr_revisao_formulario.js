@@ -274,7 +274,9 @@
         if (!form) return;
         form.addEventListener('submit', function (evento) {
             var botao = form.querySelector('button[type="submit"]');
-            if (botao && botao.disabled) return;  // já em voo: sem novo confirm
+            // Já em voo: sem novo confirm E sem reenviar — o envio que
+            // escapar é cancelado.
+            if (botao && botao.disabled) { evento.preventDefault(); return; }
             if (!janela.confirm(MENSAGEM_REEXTRAIR)) {
                 evento.preventDefault();
                 return;
