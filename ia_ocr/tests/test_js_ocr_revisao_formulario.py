@@ -6,8 +6,10 @@ dependências) e conferem: número da origem com ponto de milhar, selo de
 evidência, navegação entre atos e as confirmações de saída, reextração e
 "não lançar" (o harness de confirmações existe para o limite de 400 linhas
 por arquivo). ``ia_origens_adicionais.test.js`` carrega o origem_simples.js
-REAL junto do JS das origens extras (fase 3.5). Aqui só orquestramos o Node
-(mesmo padrão de ``test_js_ocr_revisao.py``).
+REAL junto do JS das origens extras (fase 3.5), e
+``ia_origens_adicionais_carregamento.test.js`` cobre o carregamento das
+origens herdadas, ``.error`` e foco. Aqui só orquestramos o Node (mesmo
+padrão de ``test_js_ocr_revisao.py``).
 """
 
 import shutil
@@ -21,6 +23,7 @@ HARNESSES = (
     "ocr_revisao_formulario_confirmacoes.test.js",
     "ia_origens_adicionais.test.js",
     "ia_origens_adicionais_pura.test.js",
+    "ia_origens_adicionais_carregamento.test.js",
 )
 
 
