@@ -127,6 +127,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const cartorioSugestoes = document.getElementById('cartorio-sugestoes');
     
     let timeoutId;
+    const cartorioAutocompleteUrl = "{% url 'cartorio-imoveis-autocomplete' %}";
     
     cartorioInput.addEventListener('input', function() {
         clearTimeout(timeoutId);
@@ -138,7 +139,7 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         
         timeoutId = setTimeout(() => {
-            fetch(`/cartorio-imoveis-autocomplete/?q=${encodeURIComponent(query)}`)
+            fetch(`${cartorioAutocompleteUrl}?q=${encodeURIComponent(query)}`)
                 .then(response => response.json())
                 .then(data => {
                     cartorioSugestoes.innerHTML = '';
