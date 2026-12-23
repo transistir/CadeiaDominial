@@ -223,3 +223,80 @@ class NovoDocumento500Test(TestCase):
         anexo = DocumentoDigital.objects.get(documento=documento)
         self.assertEqual(anexo.nome_original, 'matricula-novo-500.pdf')
         self.assertEqual(anexo.tipo_mime, 'application/pdf')
+
+
+class NovoDocumentoAutocompleteCriTest(TestCase):
+    """O autocomplete de CRI no "novo documento" busca a URL gerada pelo
+    Django (com o prefixo /dominial/) e o fluxo digitar → sugestão → salvar
+    grava o cartório escolhido.
+
+    Hotfix do fetch hardcoded sem prefixo, que dava 404 em todas as
+    chamadas e deixava o CRI de fora de todo documento novo.
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.usuario = User.objects.create_user(username='novo-doc-autocomplete')
+        cls.ti = TIs.objects.create(nome='TI Sintética AC', codigo='TI-AC')
+        # O nome precisa casar com o filtro de CRI da view (q_nome_cri).
+        cls.cartorio = Cartorios.objects.create(
+            nome='1º Registro de Imóveis Sintético AC', cns='CNS-AC', estado='MT',
+        )
+        cls.pessoa = Pessoas.objects.create(nome='Pessoa Sintética AC')
+        cls.tipo_matricula = DocumentoTipo.objects.create(tipo='matricula')
+        cls.imovel = Imovel.objects.create(
+            nome='Imóvel Sintético AC', matricula='MAC1',
+            terra_indigena_id=cls.ti, proprietario=cls.pessoa,
+            cartorio=cls.cartorio,
+        )
+        atribuir_tis(cls.usuario, cls.ti)
+
+    def setUp(self):
+        self.client.force_login(self.usuario)
+
+    def _url_novo(self):
+        return reverse('novo_documento', kwargs={
+            'tis_id': self.ti.pk, 'imovel_id': self.imovel.pk,
+        })
+
+    def _sugestoes(self):
+        return self.client.get(
+            reverse('cartorio-imoveis-autocomplete'),
+            {'q': 'Registro de Imóveis'},
+        )
+
+    def test_get_renderiza_url_de_autocomplete_gerada_pelo_django(self):
+        resposta = self.client.get(self._url_novo())
+        self.assertEqual(resposta.status_code, 200)
+        conteudo = resposta.content.decode()
+        # A URL vem do {% url %} (prefixo /dominial/), nunca hardcoded.
+        self.assertIn(reverse('cartorio-imoveis-autocomplete'), conteudo)
+        self.assertNotIn('fetch(`/cartorio-imoveis-autocomplete', conteudo)
+
+    def test_url_de_autocomplete_do_template_sugere_o_cri(self):
+        resposta = self._sugestoes()
+        self.assertEqual(resposta.status_code, 200)
+        sugestoes = resposta.json()
+        sugerido = next(
+            s for s in sugestoes if s['id'] == self.cartorio.pk
+        )
+        self.assertEqual(sugerido['nome'], self.cartorio.nome)
+
+    def test_fluxo_digitar_sugestao_salvar_grava_cartorio_da_sugestao(self):
+        sugestao = self._sugestoes().json()[0]
+        resposta = self.client.post(self._url_novo(), {
+            'numero': 'MAC9', 'tipo': str(self.tipo_matricula.pk),
+            'data': '2026-12-01', 'cartorio_id': str(sugestao['id']),
+            'cartorio': sugestao['nome'], 'livro': '1', 'folha': '',
+            'origem': 'Origem sintética', 'observacoes': '',
+        })
+        documento = Documento.objects.get(numero='MAC9')
+        self.assertRedirects(
+            resposta,
+            reverse('documento_detalhado', kwargs={
+                'tis_id': self.ti.pk, 'imovel_id': documento.imovel_id,
+                'documento_id': documento.pk,
+            }),
+            fetch_redirect_response=False,
+        )
+        self.assertEqual(documento.cartorio, self.cartorio)
